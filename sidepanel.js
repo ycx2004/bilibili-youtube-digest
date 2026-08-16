@@ -15,19 +15,24 @@ const debugLog = (...args) => {
 // ============================================================
 
 let currentVideoId = null;
+let currentVideo = null;
 let currentVideoUrl = null;
 let currentAnalysis = null;
 let currentTranscript = null;
 let currentTranscriptText = null; // Plain text (for display/export)
 let currentTranscriptTimestamped = null; // With timestamps for AI analysis
 let currentTranscriptLanguage = null;
+let currentTranscriptSource = null;
 let currentVideoTitle = "";
 let currentChannelName = "";
 let currentVideoDescription = "";
 let currentVideoDuration = 0;
 let isAnalysisLoading = false; // Track if analysis is in progress
-let youtubeTabId = null; // Store the YouTube tab ID for reliable messaging
+let videoTabId = null; // Store the supported video tab ID for reliable messaging
 let errorAction = null;
+// Every tab check and digest request receives a generation. Any continuation
+// from an older video is ignored before it can touch the shared UI or cache.
+let digestGeneration = 0;
 
 // --- Translation state ---
 // The public transcript control intentionally supports only the original
@@ -39,6 +44,56 @@ let transcriptScrollObserver = null;
 // Stable keys include the video, source mode, language, and semantic segment ID.
 let transcriptParagraphCache = new Map();
 const TRANSLATION_MESSAGE_TIMEOUT_MS = 130_000;
+
+function isCurrentDigestGeneration(generation) {
+  return generation === digestGeneration;
+}
+
+function transcriptMatchesVideoDuration(video, transcript, videoDuration) {
+  return (
+    video?.platform !== "bilibili" ||
+    YTD_VIDEO.isTranscriptDurationCompatible(transcript, videoDuration)
+  );
+}
+
+function snapshotParagraphCache(videoId) {
+  const paragraphCache = {};
+  if (!videoId) return paragraphCache;
+  for (const [key, value] of transcriptParagraphCache.entries()) {
+    if (key.startsWith(`${videoId}:`)) paragraphCache[key] = value;
+  }
+  return paragraphCache;
+}
+
+function createCacheSnapshot({
+  video = currentVideo,
+  transcriptSource = currentTranscriptSource,
+  analysis = currentAnalysis,
+  transcript = currentTranscript,
+  transcriptText = currentTranscriptText,
+  transcriptTimestamped = currentTranscriptTimestamped,
+  transcriptLanguage = currentTranscriptLanguage,
+  videoTitle = currentVideoTitle,
+  channelName = currentChannelName,
+  videoDescription = currentVideoDescription,
+  videoDuration = currentVideoDuration,
+} = {}) {
+  if (!video || !transcript) return null;
+  return {
+    video: { ...video },
+    transcriptSource: transcriptSource ? { ...transcriptSource } : null,
+    analysis,
+    transcript: transcript.map((entry) => ({ ...entry })),
+    transcriptText,
+    transcriptTimestamped,
+    transcriptLanguage,
+    videoTitle,
+    channelName,
+    videoDescription,
+    videoDuration,
+    paragraphCache: snapshotParagraphCache(video.cacheKey),
+  };
+}
 
 /**
  * Prevent a stopped service worker or dead message channel from leaving the
@@ -233,19 +288,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   setupEventListeners();
   await evictOldCacheEntries(20);
 
-  const configStatus = await chrome.runtime.sendMessage({
-    action: "checkConfig",
-  });
-
-  if (!configStatus.hasSupadataKey || !configStatus.hasAiKey) {
-    showConfigError(configStatus);
-    return;
-  }
-
   await checkCurrentTab();
 });
 
-// Listen for messages from the Digest button on YouTube page
+// Listen for runtime events from supported video pages.
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.action === "startDigestFromButton") {
     // Load the digest for the current video. Served from cache when we've
@@ -275,16 +321,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 // FOLLOW THE ACTIVE TAB
 // ============================================================
 // The panel watches which tab is in front of it and reacts:
-//   - Front tab is NOT YouTube  -> the panel closes itself (window.close()).
+//   - Front tab is unsupported -> the panel closes itself (window.close()).
 //     We do this OURSELVES rather than relying only on the background
 //     script's per-tab enable/disable, because Chrome doesn't reliably
 //     apply per-tab panel state to tabs spawned in unusual ways (e.g. a
 //     link opened from another app) — which let the panel linger on
-//     non-YouTube pages.
-//   - Front tab IS YouTube but on a different video -> refresh the digest.
-//     YouTube is a single-page app (clicking a video swaps content without
-//     a reload), so we track URL changes; startDigest() caches per video,
-//     making re-checks instant and free for already-digested videos.
+//     unsupported pages.
+//   - Front tab is a different supported video or Bilibili part -> refresh.
+//     Both sites can navigate without a full reload, so we track URL changes;
+//     startDigest() caches per video identity and Bilibili part.
 //
 // Everything is scoped to the window this panel lives in: tab switches in
 // OTHER browser windows must not close this panel or hijack its content.
@@ -296,8 +341,7 @@ chrome.windows.getCurrent().then((w) => {
 });
 
 function scheduleDigestRefresh() {
-  // Small delay lets YouTube finish rendering the new video's title and
-  // description before we read them. Also collapses rapid-fire URL events
+  // A short delay lets the video page settle and collapses rapid URL events
   // into a single refresh.
   clearTimeout(navigationRefreshTimer);
   navigationRefreshTimer = setTimeout(() => {
@@ -311,25 +355,29 @@ function panelIsShowingResults() {
 }
 
 /**
- * Reacts to the URL now in front of the panel: close on non-YouTube,
- * refresh the digest when the video changed.
+ * Reacts to the URL now in front of the panel: close on unsupported pages and
+ * refresh the digest when the video identity or Bilibili part changed.
  */
 function handleFrontTabUrl(url) {
-  if (!(url || "").startsWith("https://www.youtube.com")) {
-    // Panel is a YouTube-only tool — remove itself from non-YouTube tabs.
+  if (!YTD_VIDEO.isSupportedVideoUrl(url)) {
+    // Remove the panel from tabs outside the supported video sites.
+    digestGeneration += 1;
     window.close();
     return;
   }
 
-  const newVideoId = extractVideoId(url);
+  const newVideoId = YTD_VIDEO.parseVideoUrl(url)?.cacheKey || null;
   // Refresh when the video changed, or when we're not currently showing
   // results (e.g. user went home, then clicked back into the same video).
   if (newVideoId !== currentVideoId || !panelIsShowingResults()) {
+    // Invalidate any transcript/metadata request immediately. The scheduled
+    // refresh intentionally waits for the SPA DOM to settle.
+    digestGeneration += 1;
     scheduleDigestRefresh();
   }
 }
 
-// Fires when a tab's URL changes — including YouTube's no-reload navigation.
+// Fires when a tab URL changes, including no-reload video navigation.
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (!changeInfo.url || !tab.active) return;
   if (panelWindowId !== null && tab.windowId !== panelWindowId) return;
@@ -362,8 +410,8 @@ function setupEventListeners() {
       errorAction();
       return;
     }
-    if (currentVideoId) {
-      startDigest(currentVideoId, currentVideoUrl);
+    if (currentVideo) {
+      startDigest(currentVideo, currentVideoUrl, videoTabId);
     }
   });
 
@@ -424,8 +472,9 @@ function setNotesFilter(showAll) {
 // ============================================================
 
 async function checkCurrentTab() {
+  const generation = ++digestGeneration;
   try {
-    // Try multiple strategies to find the YouTube tab
+    // Prefer the supported video tab in the panel's focused window.
     let tab = null;
 
     // Strategy 1: Active tab in last focused window
@@ -433,23 +482,9 @@ async function checkCurrentTab() {
       active: true,
       lastFocusedWindow: true,
     });
-    if (tabs[0]?.url?.includes("youtube.com")) {
+    if (!isCurrentDigestGeneration(generation)) return;
+    if (YTD_VIDEO.isSupportedVideoUrl(tabs[0]?.url)) {
       tab = tabs[0];
-    }
-
-    // Strategy 2: Any active YouTube tab
-    if (!tab) {
-      tabs = await chrome.tabs.query({
-        url: "https://www.youtube.com/*",
-        active: true,
-      });
-      if (tabs[0]) tab = tabs[0];
-    }
-
-    // Strategy 3: Any YouTube tab (last resort)
-    if (!tab) {
-      tabs = await chrome.tabs.query({ url: "https://www.youtube.com/*" });
-      if (tabs[0]) tab = tabs[0];
     }
 
     debugLog("[YouTube Digest Panel] Found tab:", tab?.id, tab?.url);
@@ -459,67 +494,42 @@ async function checkCurrentTab() {
       return;
     }
 
-    // Store the tab ID for reliable messaging later
-    youtubeTabId = tab.id;
+    const video = YTD_VIDEO.parseVideoUrl(tab.url);
 
-    const videoId = extractVideoId(tab.url);
-
-    if (videoId) {
-      currentVideoUrl = tab.url;
-
+    if (video) {
+      let videoInfo = null;
       try {
         // Route through background script for reliable message passing
         const result = await chrome.runtime.sendMessage({
           action: "relayToContent",
-          payload: { action: "getVideoInfo" },
+          tabId: tab.id,
+          video,
+          payload: { action: "getVideoInfo", video },
         });
+        if (!isCurrentDigestGeneration(generation)) return;
         debugLog("[YouTube Digest Panel] getVideoInfo result:", result);
         if (result.success && result.response) {
-          currentVideoTitle = result.response.title || "";
-          currentChannelName = result.response.channelName || "";
-          currentVideoDescription = result.response.description || "";
-          currentVideoDuration = result.response.duration || 0;
+          videoInfo = result.response;
         }
       } catch (e) {
+        if (!isCurrentDigestGeneration(generation)) return;
         console.error("[YouTube Digest Panel] getVideoInfo error:", e);
-        currentVideoTitle = "";
-        currentChannelName = "";
-        currentVideoDescription = "";
-        currentVideoDuration = 0;
+        videoInfo = null;
       }
 
-      startDigest(videoId, tab.url);
+      if (!isCurrentDigestGeneration(generation)) return;
+      currentVideoTitle = videoInfo?.title || "";
+      currentChannelName = videoInfo?.channelName || "";
+      currentVideoDescription = videoInfo?.description || "";
+      currentVideoDuration = videoInfo?.duration || 0;
+      await startDigest(video, tab.url, tab.id, generation);
     } else {
       showState("welcome");
     }
   } catch (error) {
+    if (!isCurrentDigestGeneration(generation)) return;
     console.error("Tab check error:", error);
     showState("welcome");
-  }
-}
-
-function extractVideoId(url) {
-  try {
-    const urlObj = new URL(url);
-
-    if (
-      urlObj.hostname.includes("youtube.com") &&
-      urlObj.searchParams.has("v")
-    ) {
-      return urlObj.searchParams.get("v");
-    }
-
-    if (urlObj.hostname === "youtu.be") {
-      return urlObj.pathname.slice(1);
-    }
-
-    if (urlObj.pathname.startsWith("/embed/")) {
-      return urlObj.pathname.split("/")[2];
-    }
-
-    return null;
-  } catch {
-    return null;
   }
 }
 
@@ -527,7 +537,17 @@ function extractVideoId(url) {
 // DIGEST PIPELINE
 // ============================================================
 
-async function startDigest(videoId, videoUrl) {
+async function startDigest(
+  videoInput,
+  videoUrl,
+  tabId = videoTabId,
+  requestGeneration = ++digestGeneration,
+) {
+  if (!isCurrentDigestGeneration(requestGeneration)) return;
+  const video = YTD_VIDEO.normalizeVideoRef(videoInput);
+  const videoId = video.cacheKey;
+  currentVideo = video;
+  videoTabId = tabId;
   // Check if we already have this video loaded in memory
   if (videoId === currentVideoId && currentAnalysis) {
     showState("results");
@@ -542,7 +562,8 @@ async function startDigest(videoId, videoUrl) {
   }
 
   // Check cache for this video
-  const cached = await loadFromCache(videoId);
+  const cached = await loadFromCache(videoId, video);
+  if (!isCurrentDigestGeneration(requestGeneration)) return;
   if (cached) {
     debugLog("Loading from cache:", videoId);
     currentVideoId = videoId;
@@ -552,6 +573,13 @@ async function startDigest(videoId, videoUrl) {
     currentTranscriptText = cached.transcriptText;
     currentTranscriptTimestamped = cached.transcriptTimestamped;
     currentTranscriptLanguage = cached.transcriptLanguage || null;
+    currentTranscriptSource = cached.transcriptSource || null;
+    currentVideoTitle = currentVideoTitle || cached.videoTitle || "";
+    currentChannelName = currentChannelName || cached.channelName || "";
+    currentVideoDescription =
+      currentVideoDescription || cached.videoDescription || "";
+    currentVideoDuration =
+      Number(currentVideoDuration) || Number(cached.videoDuration) || 0;
     isAnalysisLoading = false;
 
     // Restore semantic-segment translations from persistent storage.
@@ -596,6 +624,7 @@ async function startDigest(videoId, videoUrl) {
   currentTranscriptText = null;
   currentTranscriptTimestamped = null;
   currentTranscriptLanguage = null;
+  currentTranscriptSource = null;
   isAnalysisLoading = false;
 
   if (currentVideoTitle || currentChannelName) {
@@ -610,14 +639,29 @@ async function startDigest(videoId, videoUrl) {
 
   const transcriptResult = await chrome.runtime.sendMessage({
     action: "fetchTranscript",
-    videoId: videoId,
+    video,
+    tabId,
   });
+  if (!isCurrentDigestGeneration(requestGeneration)) return;
 
   if (!transcriptResult.success) {
     if (transcriptResult.error === "NO_SUPADATA_KEY") {
       showError(
         "API key missing",
         "Add your Supadata API key in YouTube Digest Settings.",
+      );
+      document.getElementById("errorBtn").textContent = "Open Settings";
+      errorAction = () => chrome.runtime.sendMessage({ action: "openOptions" });
+      return;
+    }
+    if (
+      transcriptResult.error === "BILIBILI_SUBTITLE_DURATION_MISMATCH" ||
+      transcriptResult.error === "BILIBILI_VIDEO_MISMATCH"
+    ) {
+      showError(
+        "Subtitle source mismatch",
+        transcriptResult.message ||
+          "Bilibili returned subtitles whose timeline does not match this video part. Refresh the video page and try again.",
       );
       return;
     }
@@ -628,10 +672,65 @@ async function startDigest(videoId, videoUrl) {
     return;
   }
 
-  currentTranscript = transcriptResult.transcript;
-  currentTranscriptText = transcriptResult.transcriptText;
-  currentTranscriptTimestamped = transcriptResult.transcriptTextTimestamped;
-  currentTranscriptLanguage = transcriptResult.language || null;
+  if (
+    !YTD_VIDEO.isTranscriptSourceCompatible(
+      video,
+      transcriptResult.transcriptSource,
+    )
+  ) {
+    showError(
+      "Subtitle source mismatch",
+      "Bilibili returned subtitles for a different video part. Refresh the video page and try again.",
+    );
+    return;
+  }
+
+  const transcriptVideoDuration =
+    Number(transcriptResult.videoInfo?.duration) ||
+    Number(currentVideoDuration) ||
+    0;
+  if (
+    !transcriptMatchesVideoDuration(
+      video,
+      transcriptResult.transcript,
+      transcriptVideoDuration,
+    )
+  ) {
+    showError(
+      "Subtitle source mismatch",
+      "Bilibili returned subtitles whose timeline does not match this video part. Refresh the video page and try again.",
+    );
+    return;
+  }
+
+  const transcriptSnapshot = createCacheSnapshot({
+    video,
+    transcriptSource: transcriptResult.transcriptSource || null,
+    analysis: null,
+    transcript: transcriptResult.transcript,
+    transcriptText: transcriptResult.transcriptText,
+    transcriptTimestamped: transcriptResult.transcriptTextTimestamped,
+    transcriptLanguage: transcriptResult.language || null,
+    videoTitle: transcriptResult.videoInfo?.title || currentVideoTitle,
+    channelName: transcriptResult.videoInfo?.channelName || currentChannelName,
+    videoDescription:
+      transcriptResult.videoInfo?.description || currentVideoDescription,
+    videoDuration: transcriptVideoDuration,
+  });
+  currentTranscript = transcriptSnapshot.transcript;
+  currentTranscriptText = transcriptSnapshot.transcriptText;
+  currentTranscriptTimestamped = transcriptSnapshot.transcriptTimestamped;
+  currentTranscriptLanguage = transcriptSnapshot.transcriptLanguage;
+  currentTranscriptSource = transcriptSnapshot.transcriptSource;
+  if (transcriptResult.videoInfo) {
+    currentVideoTitle = transcriptSnapshot.videoTitle;
+    currentChannelName = transcriptSnapshot.channelName;
+    currentVideoDescription = transcriptSnapshot.videoDescription;
+    currentVideoDuration = transcriptSnapshot.videoDuration;
+    document.getElementById("videoTitle").textContent = currentVideoTitle;
+    document.getElementById("videoChannel").textContent = currentChannelName;
+    document.getElementById("videoInfo").style.display = "block";
+  }
 
   // Render transcript immediately (no LLM needed)
   renderTranscript();
@@ -646,7 +745,9 @@ async function startDigest(videoId, videoUrl) {
   if (currentTranscriptMode !== "original") translateTranscript();
 
   // Save transcript to cache (without analysis)
-  await saveToCache(videoId);
+  if (isCurrentDigestGeneration(requestGeneration)) {
+    await saveToCache(videoId, transcriptSnapshot);
+  }
 
   // DON'T run LLM analysis automatically - wait for user to click Overview tab
   // This saves tokens when user just wants to see the transcript
@@ -752,7 +853,8 @@ async function saveQuoteAsNote(quote, btn) {
   try {
     const result = await chrome.runtime.sendMessage({
       action: "saveNote",
-      videoId: currentVideoId,
+      video: currentVideo,
+      tabId: videoTabId,
       timestamp: quote.timestampSeconds,
       videoTitle: currentVideoTitle,
       channelName: currentChannelName,
@@ -875,7 +977,7 @@ function copyTranscript() {
 
 function exportTranscript() {
   const transcriptContent = currentTranscriptText || "";
-  const videoUrl = `https://youtube.com/watch?v=${currentVideoId}`;
+  const videoUrl = currentVideo?.canonicalUrl || currentVideoUrl || "";
 
   let exportText = "";
   exportText += `TRANSCRIPT\n`;
@@ -939,19 +1041,6 @@ function showError(title, message) {
   document.getElementById("errorBtn").textContent = "Try Again";
 }
 
-function showConfigError(configStatus) {
-  const missingKeys = [];
-  if (!configStatus.hasSupadataKey) missingKeys.push("Supadata");
-  if (!configStatus.hasAiKey) missingKeys.push("AI provider");
-
-  showState("error");
-  document.getElementById("errorTitle").textContent = "API Keys Missing";
-  document.getElementById("errorMessage").textContent =
-    `Add your ${missingKeys.join(" and ")} API key${missingKeys.length === 1 ? "" : "s"} in YouTube Digest Settings.`;
-  document.getElementById("errorBtn").textContent = "Open Settings";
-  errorAction = () => chrome.runtime.sendMessage({ action: "openOptions" });
-}
-
 // ============================================================
 // TAB SWITCHING
 // ============================================================
@@ -986,6 +1075,13 @@ async function triggerAnalysis() {
   if (!currentTranscriptTimestamped || isAnalysisLoading || currentAnalysis)
     return;
 
+  const requestGeneration = digestGeneration;
+  const videoId = currentVideoId;
+  const transcriptText = currentTranscriptTimestamped;
+  const videoTitle = currentVideoTitle;
+  const channelName = currentChannelName;
+  const videoDescription = currentVideoDescription;
+  const videoDuration = currentVideoDuration;
   isAnalysisLoading = true;
 
   // Show loading indicators in the Overview tab
@@ -1002,12 +1098,13 @@ async function triggerAnalysis() {
   try {
     const analysisResult = await chrome.runtime.sendMessage({
       action: "analyzeTranscript",
-      transcriptText: currentTranscriptTimestamped,
-      videoTitle: currentVideoTitle,
-      channelName: currentChannelName,
-      videoDescription: currentVideoDescription,
-      videoDuration: currentVideoDuration,
+      transcriptText,
+      videoTitle,
+      channelName,
+      videoDescription,
+      videoDuration,
     });
+    if (!isCurrentDigestGeneration(requestGeneration)) return;
 
     if (!analysisResult.success) {
       if (chapterList)
@@ -1021,14 +1118,17 @@ async function triggerAnalysis() {
     highlightMomentsOnPage(currentAnalysis.keyMoments);
 
     // Save to cache now that we have analysis
-    await saveToCache(currentVideoId);
+    await saveToCache(videoId, createCacheSnapshot());
   } catch (error) {
+    if (!isCurrentDigestGeneration(requestGeneration)) return;
     console.error("[YouTube Digest Panel] Analysis error:", error);
     if (chapterList)
       chapterList.innerHTML = `<li class="chapter-item" style="color: var(--accent); border: none;">Error: ${escapeHtml(error.message)}</li>`;
   }
 
-  isAnalysisLoading = false;
+  if (isCurrentDigestGeneration(requestGeneration)) {
+    isAnalysisLoading = false;
+  }
 }
 
 // ============================================================
@@ -1048,23 +1148,12 @@ async function seekTo(seconds) {
   };
 
   try {
-    // Try direct messaging to the stored YouTube tab first (fastest/reliable)
-    if (youtubeTabId) {
-      try {
-        await chrome.tabs.sendMessage(youtubeTabId, payload);
-        debugLog("[YouTube Digest Panel] seekTo direct success");
-        return;
-      } catch (directErr) {
-        debugLog(
-          "[YouTube Digest Panel] Direct seekTo failed, falling back to relay:",
-          directErr.message,
-        );
-      }
-    }
-
-    // Fallback: route through background script
+    // Verify that the tab still shows this exact video and Bilibili part
+    // before forwarding playback controls to its content script.
     const result = await chrome.runtime.sendMessage({
       action: "relayToContent",
+      tabId: videoTabId,
+      video: currentVideo,
       payload,
     });
     debugLog("[YouTube Digest Panel] seekTo relay result:", result);
@@ -1096,6 +1185,8 @@ async function highlightMomentsOnPage(moments) {
     // Route through background script for reliable message passing
     await chrome.runtime.sendMessage({
       action: "relayToContent",
+      tabId: videoTabId,
+      video: currentVideo,
       payload: {
         action: "highlightMoments",
         moments: moments,
@@ -1338,27 +1429,46 @@ function getTranscriptContext(selectedText) {
  * without consuming API tokens or Supadata calls.
  * Cache expires after 30 days. Oldest entries evicted when > 20 videos cached.
  */
-async function saveToCache(videoId) {
-  if (!videoId || !currentTranscript) return;
+async function saveToCache(videoId, snapshot) {
+  if (
+    !videoId ||
+    !snapshot?.transcript ||
+    !snapshot?.video ||
+    snapshot.video.cacheKey !== videoId ||
+    !YTD_VIDEO.isTranscriptSourceCompatible(
+      snapshot.video,
+      snapshot.transcriptSource,
+    ) ||
+    (snapshot.video.platform === "bilibili" &&
+      (!Number.isFinite(Number(snapshot.videoDuration)) ||
+        Number(snapshot.videoDuration) <= 0)) ||
+    !transcriptMatchesVideoDuration(
+      snapshot.video,
+      snapshot.transcript,
+      snapshot.videoDuration,
+    )
+  ) {
+    return;
+  }
 
   try {
-    // Persist semantic-segment translations for this video.
-    const paragraphCacheForVideo = {};
-    for (const [key, value] of transcriptParagraphCache.entries()) {
-      if (key.startsWith(`${videoId}:`)) {
-        paragraphCacheForVideo[key] = value;
-      }
-    }
-
     const cacheData = {
-      analysis: currentAnalysis, // May be null if not yet analyzed
-      transcript: currentTranscript,
-      transcriptText: currentTranscriptText,
-      transcriptTimestamped: currentTranscriptTimestamped,
-      transcriptLanguage: currentTranscriptLanguage,
-      videoTitle: currentVideoTitle,
-      channelName: currentChannelName,
-      paragraphCache: paragraphCacheForVideo,
+      video: { ...snapshot.video },
+      transcriptSource: snapshot.transcriptSource,
+      transcriptCacheVersion:
+        snapshot.video.platform === "bilibili"
+          ? YTD_VIDEO.BILIBILI_TRANSCRIPT_CACHE_VERSION
+          : 1,
+      analysis: snapshot.analysis, // May be null if not yet analyzed
+      transcript: snapshot.transcript,
+      transcriptText: snapshot.transcriptText,
+      transcriptTimestamped: snapshot.transcriptTimestamped,
+      transcriptLanguage: snapshot.transcriptLanguage,
+      videoTitle: snapshot.videoTitle,
+      channelName: snapshot.channelName,
+      videoDescription: snapshot.videoDescription,
+      videoDuration: snapshot.videoDuration,
+      paragraphCache: { ...(snapshot.paragraphCache || {}) },
       timestamp: Date.now(),
     };
 
@@ -1366,7 +1476,7 @@ async function saveToCache(videoId) {
     debugLog(
       "Saved to cache:",
       videoId,
-      currentAnalysis ? "(with analysis)" : "(transcript only)",
+      snapshot.analysis ? "(with analysis)" : "(transcript only)",
     );
 
     // Evict old entries if we have more than 20 videos cached
@@ -1422,14 +1532,19 @@ async function evictOldCacheEntries(maxEntries) {
  * Loads digest results from persistent local storage.
  * Returns null if not cached or expired (30-day expiry).
  */
-async function loadFromCache(videoId) {
-  if (!videoId) return null;
+async function loadFromCache(videoId, video) {
+  if (!videoId || !video) return null;
 
   try {
     const result = await chrome.storage.local.get(`digest_${videoId}`);
     const cached = result[`digest_${videoId}`];
 
     if (!cached) return null;
+
+    if (!YTD_VIDEO.isDigestCacheCompatible(video, cached)) {
+      await chrome.storage.local.remove(`digest_${videoId}`);
+      return null;
+    }
 
     // Cache expires after 30 days
     const THIRTY_DAYS = 30 * 24 * 60 * 60 * 1000;
@@ -1450,7 +1565,7 @@ async function loadFromCache(videoId) {
  */
 async function updateCache() {
   if (currentVideoId) {
-    await saveToCache(currentVideoId);
+    await saveToCache(currentVideoId, createCacheSnapshot());
   }
 }
 
@@ -1637,12 +1752,14 @@ function stopPlaybackTracking() {
 
 /**
  * One tick of the playback tracker. Gets current video time from the
- * YouTube tab and highlights + scrolls to the matching transcript entry.
+ * video tab and highlights + scrolls to the matching transcript entry.
  */
 async function playbackTrackingTick() {
   try {
     const result = await chrome.runtime.sendMessage({
       action: "relayToContent",
+      tabId: videoTabId,
+      video: currentVideo,
       payload: { action: "getCurrentTime" },
     });
 
@@ -1651,7 +1768,7 @@ async function playbackTrackingTick() {
     const currentTime = result.response.currentTime || 0;
     highlightActiveEntry(currentTime);
   } catch (error) {
-    // Silently ignore — YouTube tab might be closed or navigated away
+    // Silently ignore if the video tab closed or navigated away.
   }
 }
 
@@ -2082,4 +2199,18 @@ globalThis.__YTD_TRANSCRIPT_TESTING__ = {
   alignTranslatedSegmentBatch,
   renderSubtitleInlineMarkup,
   renderTranscriptSegmentContent,
+};
+
+globalThis.__YTD_DIGEST_TESTING__ = {
+  startDigest,
+  loadFromCache,
+  saveToCache,
+  createCacheSnapshot,
+  transcriptMatchesVideoDuration,
+  getState: () => ({
+    currentVideoId,
+    currentVideo,
+    currentTranscript,
+    digestGeneration,
+  }),
 };

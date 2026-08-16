@@ -6,6 +6,8 @@ const vm = require("node:vm");
 
 const root = path.resolve(__dirname, "..");
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
+const settingsHelpers = require("../settings.js");
+const videoPlatforms = require("../video-platforms.js");
 
 function loadSidepanelHelpers({
   sendMessage = () => Promise.resolve({}),
@@ -60,14 +62,16 @@ function loadSidepanelHelpers({
 
 function loadBackgroundHelpers({
   settings = {
-    provider: "deepseek",
+    provider: "vling-openai-compatible",
     aiApiKey: "test-key",
-    aiBaseUrl: "https://api.deepseek.com",
-    aiModel: "deepseek-v4-flash",
+    aiBaseUrl: "https://aws2.vling.org/v1",
+    aiModel: "gpt-5.6-sol",
   },
   fetchImpl = fetch,
   setTimeoutImpl = () => 0,
   clearTimeoutImpl = () => {},
+  storageSet = () => Promise.resolve(),
+  tabApi = {},
 } = {}) {
   const listeners = { addListener() {} };
   const sandbox = {
@@ -85,6 +89,7 @@ function loadBackgroundHelpers({
         local: {
           setAccessLevel: () => Promise.resolve(),
           get: async () => ({ ytd_settings: settings }),
+          set: storageSet,
         },
       },
       action: { onClicked: listeners },
@@ -98,13 +103,10 @@ function loadBackgroundHelpers({
         openOptionsPage() {},
         getURL: (resourcePath) => `chrome-extension://test/${resourcePath}`,
       },
-      tabs: { onUpdated: listeners, onActivated: listeners },
+      tabs: { onUpdated: listeners, onActivated: listeners, ...tabApi },
     },
-    YTD_SETTINGS: {
-      STORAGE_KEY: "ytd_settings",
-      normalize: (value) => value,
-      chatCompletionsUrl: (baseUrl) => `${baseUrl}/chat/completions`,
-    },
+    YTD_SETTINGS: settingsHelpers,
+    YTD_VIDEO: videoPlatforms,
   };
   sandbox.globalThis = sandbox;
   vm.runInNewContext(read("background.js"), sandbox);
@@ -329,8 +331,39 @@ test("background rejects unsupported language fallthrough and malformed batches"
   );
 });
 
-test("all AI product requests use DeepSeek non-thinking and JSON behavior", async () => {
-  const deepSeekRequests = [];
+test("Bilibili transcript routing uses the exact tab without a Supadata key", async () => {
+  const video = videoPlatforms.bilibiliRef("BV1Q541167Qg", 2);
+  const sent = [];
+  const helpers = loadBackgroundHelpers({
+    settings: {
+      provider: "vling-openai-compatible",
+      aiApiKey: "",
+      aiBaseUrl: "https://aws2.vling.org/v1",
+      aiModel: "gpt-5.6-sol",
+      supadataApiKey: "",
+    },
+    tabApi: {
+      get: async (tabId) => ({
+        id: tabId,
+        url: "https://www.bilibili.com/video/BV1Q541167Qg?p=2",
+      }),
+      sendMessage: async (tabId, message) => {
+        sent.push({ tabId, message });
+        return { success: true, transcript: [] };
+      },
+    },
+  });
+
+  const result = await helpers.handleFetchTranscript(video, 27);
+  assert.equal(result.success, true);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].tabId, 27);
+  assert.equal(sent[0].message.action, "fetchBilibiliTranscript");
+  assert.equal(sent[0].message.video.cacheKey, video.cacheKey);
+});
+
+test("AI requests use the GPT-5.6 SOL gateway contract", async () => {
+  const gatewayRequests = [];
   const successfulFetch = (requests) => async (_url, options) => {
     requests.push(JSON.parse(options.body));
     return {
@@ -341,17 +374,22 @@ test("all AI product requests use DeepSeek non-thinking and JSON behavior", asyn
     };
   };
 
-  const deepSeek = loadBackgroundHelpers({
-    fetchImpl: successfulFetch(deepSeekRequests),
+  const gateway = loadBackgroundHelpers({
+    fetchImpl: successfulFetch(gatewayRequests),
   });
-  const deepSeekResult = await deepSeek.requestAiCompletion({
+  const gatewayResult = await gateway.requestAiCompletion({
     maxTokens: 128,
+    temperature: 0.2,
     responseFormat: { type: "json_object" },
     messages: [{ role: "user", content: "Hello." }],
   });
-  assert.equal(deepSeekResult.text, "translated");
-  assert.deepEqual(deepSeekRequests[0].thinking, { type: "disabled" });
-  assert.deepEqual(deepSeekRequests[0].response_format, {
+  assert.equal(gatewayResult.text, "translated");
+  assert.equal(gatewayRequests[0].model, "gpt-5.6-sol");
+  assert.equal(gatewayRequests[0].max_completion_tokens, 128);
+  assert.equal(Object.hasOwn(gatewayRequests[0], "max_tokens"), false);
+  assert.equal(Object.hasOwn(gatewayRequests[0], "thinking"), false);
+  assert.equal(Object.hasOwn(gatewayRequests[0], "temperature"), false);
+  assert.deepEqual(gatewayRequests[0].response_format, {
     type: "json_object",
   });
 
@@ -372,6 +410,46 @@ test("all AI product requests use DeepSeek non-thinking and JSON behavior", asyn
       new RegExp(`async function ${callPath}\\([\\s\\S]*?requestAiCompletion\\(\\{`),
     );
   }
+});
+
+test("service worker clears an old provider key before any AI fetch", async () => {
+  const writes = [];
+  let aiFetchCount = 0;
+  const helpers = loadBackgroundHelpers({
+    settings: {
+      provider: "deepseek",
+      aiApiKey: "old-provider-key",
+      aiBaseUrl: "https://api.deepseek.com",
+      aiModel: "deepseek-v4-flash",
+      supadataApiKey: "supadata-test-key",
+    },
+    storageSet: async (value) => writes.push(value),
+    fetchImpl: async () => {
+      aiFetchCount += 1;
+      throw new Error("AI fetch must not run during provider migration");
+    },
+  });
+
+  await assert.rejects(
+    helpers.requestAiCompletion({
+      maxTokens: 128,
+      messages: [{ role: "user", content: "Hello." }],
+    }),
+    (error) => {
+      assert.equal(error.code, "NO_AI_KEY");
+      return true;
+    },
+  );
+
+  assert.equal(aiFetchCount, 0);
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0].ytd_settings, {
+    provider: "vling-openai-compatible",
+    aiApiKey: "",
+    aiBaseUrl: "https://aws2.vling.org/v1",
+    aiModel: "gpt-5.6-sol",
+    supadataApiKey: "supadata-test-key",
+  });
 });
 
 test("blank-line chunks reset provider idle timeout and valid JSON succeeds", async () => {
@@ -495,7 +573,7 @@ test("provider response reader rejects bodies over 2 MiB", async () => {
   assert.match(result.error, /2 MiB limit/);
 });
 
-test("DeepSeek retries one empty transcript JSON response without response_format", async () => {
+test("gateway retries one empty transcript JSON response without response_format", async () => {
   const requests = [];
   const helpers = loadBackgroundHelpers({
     fetchImpl: async (url, options) => {
@@ -527,7 +605,7 @@ test("DeepSeek retries one empty transcript JSON response without response_forma
   assert.equal(requests.length, 2);
   assert.deepEqual(requests[0].response_format, { type: "json_object" });
   assert.equal(Object.hasOwn(requests[1], "response_format"), false);
-  assert.equal(requests[0].max_tokens, 1536);
+  assert.equal(requests[0].max_completion_tokens, 1536);
 });
 
 test("translation message watchdog rejects, clears its timer, and ignores late replies", async () => {

@@ -153,19 +153,19 @@ test("customization prompt switches languages and preserves technical values", (
   const chinesePrompt = options.translate("zh-CN", "customizationPrompt");
 
   assert.match(html, /placeholder="Paste your Supadata key"/);
-  assert.match(html, /placeholder="Paste your DeepSeek key"/);
+  assert.match(html, /placeholder="Paste a newly rotated gateway key"/);
   assert.match(html, /https:\/\/dash\.supadata\.ai\/auth\/sign-up/);
-  assert.match(html, /https:\/\/platform\.deepseek\.com\/api_keys/);
+  assert.match(html, /https:\/\/aws2\.vling\.org\//);
   assert.ok(html.includes(`>${englishPrompt}</textarea>`));
   assert.match(chinesePrompt, /^请把当前本地 YouTube Digest 工作区改为使用/);
   assert.notEqual(chinesePrompt, englishPrompt);
   assert.match(
     englishPrompt,
-    /Keep DeepSeek-only request fields and retry behavior isolated to DeepSeek\. Handle provider-specific rules separately so one provider does not affect another\./,
+    /Keep provider-specific fields and retry behavior isolated so one provider does not affect another\./,
   );
   assert.match(
     chinesePrompt,
-    /DeepSeek 专用的请求参数和重试逻辑继续只用于 DeepSeek。新服务的专属规则请单独处理，避免相互影响。/,
+    /不同服务的专属字段和重试逻辑必须隔离，避免互相影响。/,
   );
 
   for (const prompt of [englishPrompt, chinesePrompt]) {

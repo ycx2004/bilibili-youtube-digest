@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 
 const settings = require("../settings.js");
 
-test("DeepSeek defaults use V4 Flash", () => {
+test("AI defaults use the fixed GPT-5.6 SOL gateway", () => {
   const normalized = settings.normalize({
     provider: "unexpected",
     aiApiKey: "  example-key  ",
@@ -12,43 +12,54 @@ test("DeepSeek defaults use V4 Flash", () => {
     supadataApiKey: "  example-supadata  ",
   });
 
-  assert.equal(normalized.provider, "deepseek");
-  assert.equal(normalized.aiBaseUrl, "https://api.deepseek.com");
-  assert.equal(normalized.aiModel, "deepseek-v4-flash");
+  assert.equal(normalized.provider, "vling-openai-compatible");
+  assert.equal(normalized.aiBaseUrl, "https://aws2.vling.org/v1");
+  assert.equal(normalized.aiModel, "gpt-5.6-sol");
   assert.equal(normalized.aiApiKey, "example-key");
   assert.equal(normalized.supadataApiKey, "example-supadata");
   assert.equal(
     settings.chatCompletionsUrl(),
-    "https://api.deepseek.com/chat/completions",
+    "https://aws2.vling.org/v1/chat/completions",
   );
 });
 
-test("legacy custom migration clears only the AI key and is idempotent", () => {
-  const legacy = {
-    provider: "custom",
-    aiApiKey: "custom-secret",
-    aiBaseUrl: "https://api.example.com/v1",
-    aiModel: "example-model",
+test("provider migration clears only the old AI key and is idempotent", () => {
+  const previousProvider = {
+    provider: "deepseek",
+    aiApiKey: "old-key",
+    aiBaseUrl: "https://api.deepseek.com",
+    aiModel: "deepseek-v4-flash",
     supadataApiKey: " supadata-secret ",
   };
-  const first = settings.migrateLegacyCustom(legacy);
+  const first = settings.migrateProvider(previousProvider);
 
   assert.equal(first.migrated, true);
-  assert.equal(first.settings.provider, "deepseek");
+  assert.equal(first.settings.provider, "vling-openai-compatible");
   assert.equal(first.settings.aiBaseUrl, settings.DEFAULTS.aiBaseUrl);
   assert.equal(first.settings.aiModel, settings.DEFAULTS.aiModel);
   assert.equal(first.settings.aiApiKey, "");
   assert.equal(first.settings.supadataApiKey, "supadata-secret");
 
-  const second = settings.migrateLegacyCustom(first.settings);
+  const second = settings.migrateProvider(first.settings);
   assert.equal(second.migrated, false);
   assert.deepEqual(second.settings, first.settings);
 
-  const configuredDeepSeek = settings.normalize({
+  const configuredGateway = settings.normalize({
     ...first.settings,
-    aiApiKey: "new-deepseek-key",
+    aiApiKey: "new-key",
   });
-  assert.equal(configuredDeepSeek.aiApiKey, "new-deepseek-key");
+  assert.equal(configuredGateway.aiApiKey, "new-key");
+});
+
+test("provider migration clears an AI key with missing origin metadata", () => {
+  const migration = settings.migrateProvider({
+    aiApiKey: "unknown-origin-key",
+    supadataApiKey: "supadata-key",
+  });
+
+  assert.equal(migration.migrated, true);
+  assert.equal(migration.settings.aiApiKey, "");
+  assert.equal(migration.settings.supadataApiKey, "supadata-key");
 });
 
 test("Supadata receives a canonical YouTube URL", () => {

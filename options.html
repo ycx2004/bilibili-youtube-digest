@@ -37,8 +37,9 @@
         </div>
         <h1 data-i18n="heading">Bring your own API keys</h1>
         <p class="lede" data-i18n="lede">
-          Keys stay in this Chrome profile and are sent only to Supadata and
-          DeepSeek. This open-source extension has no developer server or
+          Keys are optional until you use the feature that needs them. They
+          stay in this Chrome profile and are sent only to Supadata or the
+          configured AI gateway. This extension has no developer server or
           analytics.
         </p>
       </header>
@@ -47,7 +48,7 @@
         <section class="card">
           <h2 data-i18n="transcriptProvider">Transcript provider</h2>
           <label for="supadataApiKey" data-i18n="supadataApiKeyLabel"
-            >Supadata API key</label
+            >Supadata API key (YouTube only)</label
           >
           <input
             id="supadataApiKey"
@@ -59,7 +60,8 @@
           />
           <p class="help">
             <span data-i18n="supadataHelp"
-              >Used to fetch timestamped YouTube subtitles.</span
+              >Used to fetch timestamped YouTube subtitles. Bilibili subtitles
+              come directly from Bilibili and do not use this key.</span
             >
             <a
               href="https://dash.supadata.ai/auth/sign-up"
@@ -80,14 +82,14 @@
             aria-label="Supported AI provider"
             data-i18n-aria-label="providerSummaryLabel"
           >
-            <span class="provider-name">DeepSeek V4 Flash</span>
+            <span class="provider-name">GPT-5.6 SOL</span>
             <span class="provider-badge" data-i18n="providerBadge"
-              >Supported in this version</span
+              >via aws2.vling.org</span
             >
           </div>
 
-          <label for="aiApiKey" data-i18n="deepseekApiKeyLabel"
-            >DeepSeek API key</label
+          <label for="aiApiKey" data-i18n="aiApiKeyLabel"
+            >AI gateway API key</label
           >
           <input
             id="aiApiKey"
@@ -95,25 +97,26 @@
             type="password"
             autocomplete="off"
             spellcheck="false"
-            placeholder="Paste your DeepSeek key"
+            placeholder="Paste a newly rotated gateway key"
           />
           <p class="help">
-            <span data-i18n="deepseekHelp"
-              >YouTube Digest uses DeepSeek V4 Flash for overviews,
-              explanations, translation, and note polishing.</span
+            <span data-i18n="aiHelp"
+              >AI features use model <code>gpt-5.6-sol</code> at
+              <code>https://aws2.vling.org/v1/chat/completions</code>. Reading
+              the original transcript does not use this key.</span
             >
             <a
-              href="https://platform.deepseek.com/api_keys"
+              href="https://aws2.vling.org/"
               target="_blank"
               rel="noreferrer"
-              data-i18n="deepseekLink"
-              >Create a DeepSeek API key</a
-            ><span data-i18n="deepseekHelpSuffix">.</span>
+              data-i18n="aiLink"
+              >Open the gateway dashboard</a
+            ><span data-i18n="aiHelpSuffix">.</span>
           </p>
           <div class="privacy-note" data-i18n="privacyNote">
-            When you use AI features, DeepSeek receives the video transcript
-            and relevant video context. Review DeepSeek's terms and pricing
-            before saving.
+            When you use AI features, this third-party gateway receives the
+            video transcript and relevant context. Review its operator, terms,
+            retention, and pricing before saving a key.
           </div>
         </section>
 
@@ -176,7 +179,7 @@
               and model you want to use.</span
             >
           </div>
-          <textarea id="customizationPrompt" rows="12" aria-describedby="customizationPromptReminder">Customize this local YouTube Digest workspace to use [PROVIDER] with [MODEL]. Work only in the current workspace. Before editing, verify that it contains manifest.json and that the manifest name is YouTube Digest. If verification fails, stop and ask me to open the extracted YouTube Digest project folder in my coding agent. Do not search other folders, edit a guessed copy, assume an installation path, or claim Chrome can reveal the absolute OS source path. Update the provider's API endpoint, request format, and minimum Chrome host permissions. Preserve bring-your-own-key and local Chrome storage. Never put API keys in source code, commits, logs, screenshots, this prompt, or chat; after the code is ready, tell me where to enter the key myself. Keep DeepSeek-only request fields and retry behavior isolated to DeepSeek. Handle provider-specific rules separately so one provider does not affect another. Update README.md, README.zh-CN.md, PRIVACY.md, SECURITY.md, and tests. Run npm test, npm run check, and npm run package. Then explain how to reload the unpacked extension and test it on a real YouTube video.</textarea>
+          <textarea id="customizationPrompt" rows="12" aria-describedby="customizationPromptReminder">Customize this local YouTube Digest workspace to use [PROVIDER] with [MODEL]. Work only in the current workspace. Before editing, verify that it contains manifest.json and that the manifest name is YouTube Digest. If verification fails, stop and ask me to open the extracted YouTube Digest project folder in my coding agent. Do not search other folders, edit a guessed copy, assume an installation path, or claim Chrome can reveal the absolute OS source path. Update the provider's API endpoint, request format, and minimum Chrome host permissions. Preserve bring-your-own-key and local Chrome storage. Never put API keys in source code, commits, logs, screenshots, this prompt, or chat; after the code is ready, tell me where to enter the key myself. Keep provider-specific fields and retry behavior isolated so one provider does not affect another. Update README.md, README.zh-CN.md, PRIVACY.md, SECURITY.md, and tests. Run npm test, npm run check, and npm run package. Then explain how to reload the unpacked extension and test it on real YouTube and Bilibili videos.</textarea>
           <div class="copy-actions">
             <button
               id="copyCustomizationPromptBtn"

@@ -3,8 +3,8 @@
  *
  * This is the "brain" of the extension. It runs in the background and handles:
  * 1. Opening the side panel when the user clicks the extension icon
- * 2. Fetching YouTube transcripts via Supadata API
- * 3. Calling DeepSeek to analyze the transcript
+ * 2. Fetching YouTube transcripts via Supadata or Bilibili subtitles in-page
+ * 3. Calling GPT-5.6 SOL through the configured AI gateway
  * 4. Sending results back to the side panel
  *
  * Think of it like a backend server — it does the heavy lifting
@@ -13,7 +13,7 @@
 
 // Import safe defaults and validation helpers. Secret keys live in
 // chrome.storage.local and are never part of the extension source.
-importScripts("settings.js");
+importScripts("settings.js", "video-platforms.js");
 
 const DEBUG = false;
 const AI_PROVIDER_IDLE_TIMEOUT_MS = 50_000;
@@ -23,7 +23,7 @@ const debugLog = (...args) => {
   if (DEBUG) console.log(...args);
 };
 
-// Prevent the YouTube content script from reading API keys or cached data.
+// Prevent page content scripts from reading API keys or cached data.
 // Side panel, options, and service-worker contexts remain trusted.
 chrome.storage.local
   .setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })
@@ -33,7 +33,15 @@ chrome.storage.local
 
 async function getSettings() {
   const stored = await chrome.storage.local.get(YTD_SETTINGS.STORAGE_KEY);
-  return YTD_SETTINGS.normalize(stored[YTD_SETTINGS.STORAGE_KEY]);
+  const migration = YTD_SETTINGS.migrateProvider(
+    stored[YTD_SETTINGS.STORAGE_KEY],
+  );
+  if (migration.migrated) {
+    await chrome.storage.local.set({
+      [YTD_SETTINGS.STORAGE_KEY]: migration.settings,
+    });
+  }
+  return migration.settings;
 }
 
 const promptFileCache = new Map();
@@ -75,28 +83,24 @@ async function loadPromptSection(fileName, heading, variables = {}) {
 async function requestAiCompletion({
   messages,
   maxTokens,
-  temperature,
   responseFormat,
 }) {
   const settings = await getSettings();
   if (!settings.aiApiKey) {
     const error = new Error(
-      "DeepSeek API key not configured. Open YouTube Digest Settings.",
+      "AI gateway API key not configured. Open YouTube Digest Settings.",
     );
     error.code = "NO_AI_KEY";
     throw error;
   }
   const body = {
     model: settings.aiModel,
-    max_tokens: maxTokens,
+    max_completion_tokens: maxTokens,
     messages,
   };
-  if (typeof temperature === "number") body.temperature = temperature;
   if (responseFormat) {
     body.response_format = responseFormat;
   }
-  // Product features need bounded, predictable latency rather than reasoning traces.
-  body.thinking = { type: "disabled" };
 
   const controller = new AbortController();
   let timeoutKind = "";
@@ -133,8 +137,8 @@ async function requestAiCompletion({
         signal: controller.signal,
       },
     );
-    // Receiving headers proves DeepSeek is still making progress. DeepSeek
-    // may then send blank-line body chunks while a non-streaming request queues.
+    // Receiving headers proves the gateway is still making progress. Some
+    // providers then send blank-line chunks while a non-streaming request queues.
     resetIdleTimeout();
 
     const data = await readBoundedAiResponse(response, resetIdleTimeout);
@@ -143,7 +147,7 @@ async function requestAiCompletion({
       const error = new Error(
         errorData.error?.message ||
           errorData.message ||
-          `DeepSeek error: ${response.status}`,
+          `AI gateway error: ${response.status}`,
       );
       error.status = response.status;
       throw error;
@@ -151,7 +155,7 @@ async function requestAiCompletion({
 
     const text = data.choices?.[0]?.message?.content;
     if (typeof text !== "string" || !text.trim()) {
-      const error = new Error("DeepSeek returned an empty response.");
+      const error = new Error("The AI gateway returned an empty response.");
       error.code = "EMPTY_AI_RESPONSE";
       throw error;
     }
@@ -160,14 +164,14 @@ async function requestAiCompletion({
   } catch (error) {
     if (timeoutKind === "idle") {
       const timeoutError = new Error(
-        "DeepSeek request was inactive for 50 seconds. Please Retry.",
+        "The AI gateway request was inactive for 50 seconds. Please Retry.",
       );
       timeoutError.code = "AI_IDLE_TIMEOUT";
       throw timeoutError;
     }
     if (timeoutKind === "hard") {
       const timeoutError = new Error(
-        "DeepSeek request exceeded the 120-second limit. Please Retry.",
+        "The AI gateway request exceeded the 120-second limit. Please Retry.",
       );
       timeoutError.code = "AI_HARD_TIMEOUT";
       throw timeoutError;
@@ -188,13 +192,13 @@ async function readBoundedAiResponse(response, onActivity) {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
-      // Every received chunk is activity, including DeepSeek's blank lines.
+      // Every received chunk is activity, including blank keepalive lines.
       onActivity();
       const byteLength = value?.byteLength ?? 0;
       responseBytes += byteLength;
       if (responseBytes > AI_PROVIDER_MAX_RESPONSE_BYTES) {
         await reader.cancel?.().catch(() => {});
-        const error = new Error("DeepSeek response exceeded the 2 MiB limit.");
+        const error = new Error("AI gateway response exceeded the 2 MiB limit.");
         error.code = "AI_RESPONSE_TOO_LARGE";
         throw error;
       }
@@ -211,7 +215,7 @@ async function readBoundedAiResponse(response, onActivity) {
     onActivity();
     const byteLength = new TextEncoder().encode(responseText).byteLength;
     if (byteLength > AI_PROVIDER_MAX_RESPONSE_BYTES) {
-      const error = new Error("DeepSeek response exceeded the 2 MiB limit.");
+      const error = new Error("AI gateway response exceeded the 2 MiB limit.");
       error.code = "AI_RESPONSE_TOO_LARGE";
       throw error;
     }
@@ -234,6 +238,7 @@ async function readBoundedAiResponse(response, onActivity) {
  * Chrome's Side Panel API lets us show a persistent panel alongside the page.
  */
 chrome.action.onClicked.addListener((tab) => {
+  if (!tab.id || !YTD_VIDEO.isSupportedVideoUrl(tab.url)) return;
   // Re-enable + open without awaiting — preserves user gesture context
   chrome.sidePanel.setOptions({
     tabId: tab.id,
@@ -243,35 +248,34 @@ chrome.action.onClicked.addListener((tab) => {
   chrome.sidePanel.open({ tabId: tab.id });
 });
 
-/**
- * Allow the side panel to open on any page, but it's designed for YouTube.
- */
-chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+// Opening is handled explicitly above so unsupported tabs cannot bypass the
+// shared URL check through Chrome's automatic action behavior.
+chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false });
 
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === "install") chrome.runtime.openOptionsPage();
 });
 
 /**
- * Keep the side panel scoped to YouTube tabs only.
+ * Keep the side panel scoped to supported video tabs only.
  *
  * Chrome side panels are "global" by default: once opened, the panel follows
- * you to every tab. To make YouTube Digest behave like a YouTube-only tool, we
- * enable the panel on YouTube tabs and disable it everywhere else. Disabling
- * on a tab makes Chrome hide/close the panel for that tab, so it never lingers
+ * you to every tab. We enable the panel on supported video tabs and disable it
+ * everywhere else. Disabling it on a tab makes Chrome hide/close the panel, so
+ * it never lingers
  * on a new tab or some other website.
  *
  * We have to react to BOTH things that can change "what tab you're looking at":
  *   - onUpdated: the current tab navigates to a new URL
  *   - onActivated: you switch to (or open) a different tab
  * The original code only handled onUpdated, which is why the panel stayed
- * visible when switching to an already-loaded non-YouTube tab.
+ * visible when switching to an already-loaded unsupported tab.
  */
 function updatePanelForTab(tabId, url) {
-  const isYouTube = (url || "").startsWith("https://www.youtube.com");
+  const isSupportedVideo = YTD_VIDEO.isSupportedVideoUrl(url);
   // setOptions can reject if the tab just closed — ignore that harmlessly.
   chrome.sidePanel
-    .setOptions({ tabId, path: "sidepanel.html", enabled: isYouTube })
+    .setOptions({ tabId, path: "sidepanel.html", enabled: isSupportedVideo })
     .catch(() => {});
 }
 
@@ -302,7 +306,7 @@ chrome.tabs.onActivated.addListener(async ({ tabId }) => {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // We need to return true to indicate we'll respond asynchronously
   if (message.action === "fetchTranscript") {
-    handleFetchTranscript(message.videoId)
+    handleFetchTranscript(message.video || message.videoId, message.tabId)
       .then(sendResponse)
       .catch((err) => sendResponse({ error: err.message }));
     return true; // Keep the message channel open for async response
@@ -323,7 +327,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.action === "explainSelection") {
-    // Explain selected text using DeepSeek.
+    // Explain selected text using the configured AI gateway.
     handleExplainSelection(
       message.selectedText,
       message.transcriptContext,
@@ -337,10 +341,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.action === "saveNote") {
     // Save a note at the current timestamp
     handleSaveNote(
-      message.videoId,
+      message.video || message.videoId,
       message.timestamp,
       message.videoTitle,
       message.channelName,
+      message.tabId || sender.tab?.id,
     )
       .then(sendResponse)
       .catch((err) => sendResponse({ success: false, error: err.message }));
@@ -370,7 +375,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  // Translation: send content to DeepSeek.
+  // Translation: send content to the configured AI gateway.
   if (message.action === "translateContent") {
     handleTranslateContent(
       message.content,
@@ -404,6 +409,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.action === "openSidePanel") {
     const tabId = sender.tab?.id;
     debugLog("[YouTube Digest BG] openSidePanel requested from tab:", tabId);
+    if (!tabId || !YTD_VIDEO.isSupportedVideoUrl(sender.tab?.url)) {
+      sendResponse({ success: false, error: "Unsupported video page" });
+      return false;
+    }
 
     // Re-enable the panel (it may have been disabled by auto-close) and open it.
     // IMPORTANT: we call setOptions + open synchronously (no await between them)
@@ -428,25 +437,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         .catch((err) => {
           console.error("[YouTube Digest BG] openSidePanel error:", err);
         });
-    } else {
-      // Fallback: find the active tab
-      chrome.tabs
-        .query({ active: true, lastFocusedWindow: true })
-        .then((tabs) => {
-          if (tabs[0]) {
-            chrome.sidePanel.setOptions({
-              tabId: tabs[0].id,
-              path: "sidepanel.html",
-              enabled: true,
-            });
-            chrome.sidePanel.open({ tabId: tabs[0].id }).catch((err) => {
-              console.error(
-                "[YouTube Digest BG] openSidePanel fallback error:",
-                err,
-              );
-            });
-          }
-        });
     }
 
     sendResponse({ success: true });
@@ -458,43 +448,42 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     debugLog("[YouTube Digest BG] Relay request:", message.payload?.action);
     (async () => {
       try {
-        // Query specifically for YouTube tabs to avoid side panel context issues
-        // Try multiple query strategies to find the right tab
-        let tabs = await chrome.tabs.query({
-          active: true,
-          lastFocusedWindow: true,
-        });
-        debugLog(
-          "[YouTube Digest BG] Active tab in last focused window:",
-          tabs.length,
-          tabs[0]?.url,
-        );
-
-        // If no YouTube tab found, try broader query
-        if (!tabs[0] || !tabs[0].url?.includes("youtube.com")) {
-          tabs = await chrome.tabs.query({
-            url: "https://www.youtube.com/*",
+        let tab = null;
+        if (Number.isInteger(message.tabId)) {
+          tab = await chrome.tabs.get(message.tabId);
+        } else {
+          const tabs = await chrome.tabs.query({
             active: true,
+            lastFocusedWindow: true,
           });
-          debugLog("[YouTube Digest BG] Active YouTube tabs:", tabs.length);
+          tab = tabs[0] || null;
         }
 
-        // Still nothing? Try any YouTube tab
-        if (!tabs[0]) {
-          tabs = await chrome.tabs.query({ url: "https://www.youtube.com/*" });
-          debugLog("[YouTube Digest BG] Any YouTube tabs:", tabs.length);
+        const actualRef = YTD_VIDEO.parseVideoUrl(tab?.url);
+        const requestedRef = message.video
+          ? YTD_VIDEO.normalizeVideoRef(message.video)
+          : actualRef;
+        if (
+          !tab ||
+          !YTD_VIDEO.isSupportedVideoUrl(tab.url) ||
+          !actualRef ||
+          !requestedRef ||
+          actualRef.cacheKey !== requestedRef.cacheKey
+        ) {
+          throw new Error("The selected video tab changed or is unsupported.");
         }
 
-        if (tabs[0]) {
+        if (tab) {
           debugLog(
             "[YouTube Digest BG] Sending to tab:",
-            tabs[0].id,
+            tab.id,
             "URL:",
-            tabs[0].url,
+            tab.url,
           );
+          const payload = { ...message.payload, video: requestedRef };
           let response = await chrome.tabs.sendMessage(
-            tabs[0].id,
-            message.payload,
+            tab.id,
+            payload,
           );
 
           // For getVideoInfo, PREFER YouTube's own player data over the
@@ -505,8 +494,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           // real channel ("Replit and Stripe"), and its description is
           // truncated while the box is collapsed. We fall back to the DOM
           // only for fields the player didn't provide.
-          if (message.payload?.action === "getVideoInfo") {
-            const playerInfo = await getPlayerVideoDetails(tabs[0].id);
+          if (
+            message.payload?.action === "getVideoInfo" &&
+            requestedRef.platform === "youtube"
+          ) {
+            const playerInfo = await getPlayerVideoDetails(tab.id);
             if (playerInfo) {
               response = {
                 title: playerInfo.title || response?.title || "",
@@ -522,8 +514,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           debugLog("[YouTube Digest BG] Got response from content:", response);
           sendResponse({ success: true, response });
         } else {
-          debugLog("[YouTube Digest BG] No YouTube tab found");
-          sendResponse({ success: false, error: "No YouTube tab found" });
+          sendResponse({ success: false, error: "No supported video tab found" });
         }
       } catch (err) {
         console.error("[YouTube Digest BG] Relay error:", err.message);
@@ -578,6 +569,43 @@ async function getPlayerVideoDetails(tabId) {
 // ============================================================
 
 /**
+ * Routes transcript retrieval to the provider for the selected platform.
+ */
+async function handleFetchTranscript(videoInput, tabId) {
+  let video;
+  try {
+    video = YTD_VIDEO.normalizeVideoRef(videoInput);
+  } catch (error) {
+    return { success: false, error: "INVALID_VIDEO", message: error.message };
+  }
+
+  if (video.platform === "bilibili") {
+    try {
+      if (!Number.isInteger(tabId)) {
+        throw new Error("The Bilibili video tab is unavailable.");
+      }
+      const tab = await chrome.tabs.get(tabId);
+      const activeVideo = YTD_VIDEO.parseVideoUrl(tab?.url);
+      if (!activeVideo || activeVideo.cacheKey !== video.cacheKey) {
+        throw new Error("The Bilibili video tab changed. Please try again.");
+      }
+      return await chrome.tabs.sendMessage(tabId, {
+        action: "fetchBilibiliTranscript",
+        video,
+      });
+    } catch (error) {
+      return {
+        success: false,
+        error: "BILIBILI_TAB_UNAVAILABLE",
+        message: error.message || "Could not reach the Bilibili video tab.",
+      };
+    }
+  }
+
+  return handleFetchYouTubeTranscript(video.id);
+}
+
+/**
  * Fetches the transcript for a YouTube video using Supadata API.
  *
  * Supadata is a specialized service that reliably extracts transcripts
@@ -589,7 +617,7 @@ async function getPlayerVideoDetails(tabId) {
  * @param {string} videoId - The YouTube video ID (e.g., "dQw4w9WgXcQ")
  * @returns {Object} - { success, transcript, transcriptText, language } or { success: false, error }
  */
-async function handleFetchTranscript(videoId) {
+async function handleFetchYouTubeTranscript(videoId) {
   try {
     const settings = await getSettings();
     if (!settings.supadataApiKey) {
@@ -695,7 +723,7 @@ async function handleFetchTranscript(videoId) {
           // Plain text without timestamps (for display/export)
           transcriptTextPlain += cleanText + " ";
 
-          // Timestamped text for DeepSeek (format: [MM:SS] text)
+          // Timestamped text for the AI model (format: [MM:SS] text)
           // This allows the model to reference actual transcript positions.
           transcriptTextTimestamped += `[${timestamp}] ${cleanText}\n`;
         }
@@ -844,11 +872,11 @@ function parseLooseJson(text) {
 }
 
 // ============================================================
-// DEEPSEEK ANALYSIS
+// AI ANALYSIS
 // ============================================================
 
 /**
- * Sends the transcript to DeepSeek for analysis.
+ * Sends the transcript to GPT-5.6 SOL for analysis.
  *
  * The prompt asks the model to produce chapters covering the whole video
  * and 3-5 key quotes with timestamps.
@@ -871,7 +899,7 @@ async function handleAnalyzeTranscript(
       return {
         success: false,
         error: "NO_AI_KEY",
-        message: "DeepSeek API key not configured. Open YouTube Digest Settings.",
+        message: "AI gateway API key not configured. Open YouTube Digest Settings.",
       };
     }
 
@@ -952,14 +980,14 @@ async function handleAnalyzeTranscript(
       return {
         success: false,
         error: "INVALID_AI_KEY",
-        message: "DeepSeek rejected the API key.",
+        message: "The AI gateway rejected the API key.",
       };
     }
     if (error.status === 429) {
       return {
         success: false,
         error: "RATE_LIMITED",
-        message: "DeepSeek rate-limited this request. Try again shortly.",
+        message: "The AI gateway rate-limited this request. Try again shortly.",
       };
     }
     return {
@@ -973,7 +1001,7 @@ async function handleAnalyzeTranscript(
  * Validates all timestamps in the analysis and fixes any that exceed video duration.
  * This is a safety net to prevent hallucinated timestamps from reaching the UI.
  *
- * @param {Object} analysis - The parsed analysis from DeepSeek
+ * @param {Object} analysis - The parsed analysis from the AI model
  * @param {number} maxSeconds - Maximum valid timestamp in seconds
  * @returns {Object} - Analysis with validated timestamps
  */
@@ -1067,7 +1095,7 @@ async function handleGetVideoInfo(tabId) {
 // ============================================================
 
 /**
- * Explains selected text using DeepSeek.
+ * Explains selected text using the configured AI model.
  * Provides context, definitions, and clarification for complex terms.
  *
  * @param {string} selectedText - The text the user selected
@@ -1079,18 +1107,34 @@ async function handleGetVideoInfo(tabId) {
 // NOTE MANAGEMENT
 // ============================================================
 
+async function assertVideoTabMatches(tabId, video) {
+  if (!Number.isInteger(tabId)) return;
+  const tab = await chrome.tabs.get(tabId);
+  const activeVideo = YTD_VIDEO.parseVideoUrl(tab?.url);
+  if (!activeVideo || activeVideo.cacheKey !== video.cacheKey) {
+    const error = new Error(
+      "The video tab changed before the note could be saved.",
+    );
+    error.code = "VIDEO_TAB_CHANGED";
+    throw error;
+  }
+}
+
 /**
  * Saves a note at the current timestamp.
  * Fetches the transcript if needed, finds the relevant line, and cleans it up.
  */
 async function handleSaveNote(
-  videoId,
+  videoInput,
   timestamp,
   videoTitle,
   channelName,
+  tabId,
 ) {
   try {
-    const canonicalVideoUrl = YTD_SETTINGS.canonicalYouTubeUrl(videoId);
+    const video = YTD_VIDEO.normalizeVideoRef(videoInput);
+    await assertVideoTabMatches(tabId, video);
+    const videoId = video.cacheKey;
     const safeTimestamp = Math.max(0, Math.floor(Number(timestamp) || 0));
 
     // First, try to get the transcript from the digest cache. The side panel
@@ -1100,8 +1144,12 @@ async function handleSaveNote(
     let transcript = null;
     try {
       const cached = await chrome.storage.local.get(`digest_${videoId}`);
-      if (cached[`digest_${videoId}`]?.transcript) {
-        transcript = cached[`digest_${videoId}`].transcript;
+      const cachedDigest = cached[`digest_${videoId}`];
+      if (
+        cachedDigest?.transcript &&
+        YTD_VIDEO.isDigestCacheCompatible(video, cachedDigest)
+      ) {
+        transcript = cachedDigest.transcript;
         debugLog("[YouTube Digest] Using cached transcript for note");
       }
     } catch (e) {
@@ -1110,9 +1158,15 @@ async function handleSaveNote(
 
     // If no cached transcript, fetch it
     if (!transcript) {
-      const transcriptResult = await handleFetchTranscript(videoId);
+      const transcriptResult = await handleFetchTranscript(video, tabId);
       if (!transcriptResult.success) {
-        return { success: false, error: "Could not fetch transcript" };
+        return {
+          success: false,
+          error:
+            transcriptResult.message ||
+            transcriptResult.error ||
+            "Could not fetch transcript",
+        };
       }
       transcript = transcriptResult.transcript;
     }
@@ -1183,7 +1237,7 @@ async function handleSaveNote(
       }
     }
 
-    // Clean up the text with DeepSeek.
+    // Clean up the text with the configured AI model.
     const cleanedText = await cleanupNoteText(
       matchedLine.text,
       beforeLine,
@@ -1198,12 +1252,14 @@ async function handleSaveNote(
     const formattedTimestamp = `${minutes}:${String(seconds).padStart(2, "0")}`;
 
     // Create timestamped URL
-    const timestampedUrl = `${canonicalVideoUrl}&t=${safeTimestamp}s`;
+    const timestampedUrl = YTD_VIDEO.timestampUrl(video, safeTimestamp);
 
     // Create the note object
     const note = {
       id: `note_${Date.now()}`,
       videoId: videoId,
+      platform: video.platform,
+      video: video,
       videoTitle:
         typeof videoTitle === "string"
           ? videoTitle.slice(0, 500)
@@ -1217,6 +1273,8 @@ async function handleSaveNote(
       rawText: matchedLine.text,
       createdAt: Date.now(),
     };
+
+    await assertVideoTabMatches(tabId, video);
 
     // Save to storage
     await saveNoteToStorage(note);
@@ -1232,7 +1290,7 @@ async function handleSaveNote(
 }
 
 /**
- * Cleans up transcript lines using DeepSeek.
+ * Cleans up transcript lines using the configured AI model.
  * Takes the target line plus buffer sentences (1 before, 1 after).
  * Uses JSON output to prevent any preambles from appearing.
  */
@@ -1371,7 +1429,7 @@ async function handleExplainSelection(
       return {
         success: false,
         error: "NO_AI_KEY",
-        message: "DeepSeek API key not configured.",
+        message: "AI gateway API key not configured.",
       };
     }
 
@@ -1416,7 +1474,6 @@ async function handleExplainSelection(
 // ============================================================
 // TRANSLATION — Translate transcript batches into Simplified Chinese
 // ============================================================
-// Uses a low temperature for consistent, natural translations.
 
 /**
  * Shared base rules that every translation prompt includes.
@@ -1510,7 +1567,7 @@ function normalizeTranslatedSegmentBatch(parsed, sourceSegments) {
 }
 
 /**
- * Translates content using DeepSeek.
+ * Translates content using the configured AI model.
  * @param {Object} content - JSON object containing semantic transcript segments
  * @param {string} contentType - Must be 'transcriptBatch'
  * @param {string} targetLanguage - 'zh' for Simplified Chinese
@@ -1539,7 +1596,7 @@ async function handleTranslateContent(
 
     const settings = await getSettings();
     if (!settings.aiApiKey) {
-      return { success: false, error: "DeepSeek API key not configured" };
+      return { success: false, error: "AI gateway API key not configured" };
     }
 
     const sourceSegments = validateTranscriptBatchRequest(content);
@@ -1556,7 +1613,6 @@ async function handleTranslateContent(
     );
     const userContent = JSON.stringify({ segments: sourceSegments });
     const translationOptions = {
-      temperature: 0.2,
       maxTokens: 1536,
       responseFormat: { type: "json_object" },
     };
@@ -1566,11 +1622,10 @@ async function handleTranslateContent(
       translationOptions,
     );
 
-    // DeepSeek JSON mode can rarely return an empty content string. The prompt
+    // JSON mode can rarely return an empty content string. The prompt
     // already requires JSON, so retry once without response_format.
     if (!result.success && result.code === "EMPTY_AI_RESPONSE") {
       result = await callAiTranslation(systemPrompt, userContent, {
-        temperature: translationOptions.temperature,
         maxTokens: translationOptions.maxTokens,
       });
     }
@@ -1592,8 +1647,7 @@ async function handleTranslateContent(
 }
 
 /**
- * Makes a single DeepSeek call for translation.
- * Uses temperature 0.3 for consistent, predictable translations.
+ * Makes a single AI gateway call for translation.
  *
  * @param {string} systemPrompt - The system-level instructions
  * @param {string} userContent - The user message (content to translate)
@@ -1602,11 +1656,10 @@ async function handleTranslateContent(
 async function callAiTranslation(
   systemPrompt,
   userContent,
-  { temperature = 0.3, maxTokens = 8192, responseFormat } = {},
+  { maxTokens = 8192, responseFormat } = {},
 ) {
   try {
     const { text } = await requestAiCompletion({
-      temperature,
       maxTokens,
       responseFormat,
       messages: [
@@ -1632,6 +1685,7 @@ async function callAiTranslation(
 globalThis.__YTD_TRANSLATION_TESTING__ = {
   requestAiCompletion,
   callAiTranslation,
+  handleFetchTranscript,
   validateTranscriptBatchRequest,
   normalizeTranslatedSegmentBatch,
   handleTranslateContent,

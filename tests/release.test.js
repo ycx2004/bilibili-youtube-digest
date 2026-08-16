@@ -15,9 +15,21 @@ test("manifest uses minimized install-time permissions", () => {
   assert.equal(packageJson.version, manifest.version);
   assert.equal(manifest.options_ui.page, "options.html");
   assert.ok(!manifest.permissions.includes("activeTab"));
-  assert.ok(manifest.host_permissions.includes("https://api.deepseek.com/*"));
+  assert.ok(manifest.host_permissions.includes("https://aws2.vling.org/*"));
+  assert.ok(!manifest.host_permissions.includes("https://api.deepseek.com/*"));
   assert.equal(Object.hasOwn(manifest, "optional_host_permissions"), false);
-  assert.equal(manifest.version, "1.1.5");
+  assert.equal(manifest.version, "1.3.4");
+  assert.ok(manifest.host_permissions.includes("https://www.bilibili.com/*"));
+  assert.ok(
+    manifest.content_scripts.some(
+      (entry) =>
+        entry.matches.includes("https://www.bilibili.com/video/*") &&
+        entry.js.includes("bilibili-content.js") &&
+        entry.js.includes("bilibili-buttons.js") &&
+        entry.js.indexOf("bilibili-content.js") <
+          entry.js.indexOf("bilibili-buttons.js"),
+    ),
+  );
 });
 
 test("release copy documents current scope without em dashes", () => {
@@ -94,35 +106,41 @@ test("release copy documents current scope without em dashes", () => {
   assert.match(readme, /supadata\.ai\/pricing/i);
   assert.match(readme, /docs\.supadata\.ai\/get-transcript/i);
   assert.match(readme, /dash\.supadata\.ai\/auth\/sign-up/i);
-  assert.match(readme, /platform\.deepseek\.com\/api_keys/i);
-  assert.match(readme, /api-docs\.deepseek\.com/i);
-  assert.match(readme, /api-docs\.deepseek\.com\/quick_start\/pricing/i);
-  assert.match(readme, /api-docs\.deepseek\.com\/quick_start\/token_usage/i);
-  assert.match(readme, /api-docs\.deepseek\.com\/guides\/kv_cache/i);
-  assert.match(readme, /\$0\.0028[\s\S]*\$0\.14[\s\S]*\$0\.28/);
-  assert.match(readme, /2,935 spoken English words/i);
-  assert.match(readme, /about 32,600 input tokens/i);
-  assert.match(readme, /\$0\.002[^\n]*\$0\.006 USD/i);
-  assert.match(chineseReadme, /api-docs\.deepseek\.com\/quick_start\/pricing/i);
-  assert.match(chineseReadme, /api-docs\.deepseek\.com\/quick_start\/token_usage/i);
-  assert.match(chineseReadme, /api-docs\.deepseek\.com\/guides\/kv_cache/i);
-  assert.match(chineseReadme, /\u00a50\.02[\s\S]*\u00a51[\s\S]*\u00a52/);
-  assert.match(chineseReadme, /2,935 \u4e2a\u82f1\u6587\u53e3\u8bed\u8bcd/);
-  assert.match(chineseReadme, /\u7ea6 32,600 \u4e2a\u8f93\u5165 token/);
-  assert.match(chineseReadme, /\$0\.002[^\n]*\$0\.006 USD/);
+  assert.match(readme, /aws2\.vling\.org/i);
+  assert.match(readme, /gpt-5\.6-sol/i);
+  assert.match(readme, /v1\/chat\/completions/i);
+  assert.match(readme, /does not publish a stable model price/i);
+  assert.match(chineseReadme, /aws2\.vling\.org/i);
+  assert.match(chineseReadme, /gpt-5\.6-sol/i);
+  assert.match(chineseReadme, /v1\/chat\/completions/i);
+  assert.match(chineseReadme, /不提供费用估算/);
   assert.match(chineseReadme, /dash\.supadata\.ai\/auth\/sign-up/i);
-  assert.match(chineseReadme, /platform\.deepseek\.com\/api_keys/i);
+  assert.match(chineseReadme, /Bilibili 不使用这个 Key/);
   assert.match(readme, /^### The Digest button is missing on a YouTube video$/m);
+  assert.match(
+    readme,
+    /^### The Digest or Note button is missing on a Bilibili video$/m,
+  );
+  assert.match(readme, /Click \*\*Digest\*\* in the Bilibili video toolbar/);
+  assert.doesNotMatch(readme, /Bilibili does not currently receive/i);
   assert.match(
     chineseReadme,
     /^### YouTube 视频页面没有显示 Digest 按钮$/m,
   );
+  assert.match(
+    chineseReadme,
+    /^### Bilibili 视频页面没有显示 Digest 或 Note 按钮$/m,
+  );
+  assert.match(chineseReadme, /点击 Bilibili 视频操作栏中的 \*\*Digest\*\*/);
+  assert.doesNotMatch(chineseReadme, /当前版本不会向 Bilibili 页面注入/);
 
   const optionsPage = read("options.html");
   const optionsStyles = read("options.css");
   const optionsScript = read("options.js");
   assert.match(optionsPage, /dash\.supadata\.ai\/auth\/sign-up/i);
-  assert.match(optionsPage, /platform\.deepseek\.com\/api_keys/i);
+  assert.match(optionsPage, /aws2\.vling\.org/i);
+  assert.match(optionsPage, /gpt-5\.6-sol/i);
+  assert.match(optionsPage, /Supadata API key \(YouTube only\)/i);
   assert.doesNotMatch(optionsPage, /<select\b/i);
   assert.doesNotMatch(optionsPage, /id="(?:provider|aiBaseUrl|aiModel)"/);
   const detailsTag = optionsPage.match(
@@ -152,7 +170,7 @@ test("release copy documents current scope without em dashes", () => {
   assert.match(optionsScript, /Edited prompt copied\./);
   assert.match(optionsScript, /migration\.migrated[\s\S]*storage\.set/);
 
-  const customizationPrompt = `Customize this local YouTube Digest workspace to use [PROVIDER] with [MODEL]. Work only in the current workspace. Before editing, verify that it contains manifest.json and that the manifest name is YouTube Digest. If verification fails, stop and ask me to open the extracted YouTube Digest project folder in my coding agent. Do not search other folders, edit a guessed copy, assume an installation path, or claim Chrome can reveal the absolute OS source path. Update the provider's API endpoint, request format, and minimum Chrome host permissions. Preserve bring-your-own-key and local Chrome storage. Never put API keys in source code, commits, logs, screenshots, this prompt, or chat; after the code is ready, tell me where to enter the key myself. Keep DeepSeek-only request fields and retry behavior isolated to DeepSeek. Handle provider-specific rules separately so one provider does not affect another. Update README.md, README.zh-CN.md, PRIVACY.md, SECURITY.md, and tests. Run npm test, npm run check, and npm run package. Then explain how to reload the unpacked extension and test it on a real YouTube video.`;
+  const customizationPrompt = `Customize this local YouTube Digest workspace to use [PROVIDER] with [MODEL]. Work only in the current workspace. Before editing, verify that it contains manifest.json and that the manifest name is YouTube Digest. If verification fails, stop and ask me to open the extracted YouTube Digest project folder in my coding agent. Do not search other folders, edit a guessed copy, assume an installation path, or claim Chrome can reveal the absolute OS source path. Update the provider's API endpoint, request format, and minimum Chrome host permissions. Preserve bring-your-own-key and local Chrome storage. Never put API keys in source code, commits, logs, screenshots, this prompt, or chat; after the code is ready, tell me where to enter the key myself. Keep provider-specific fields and retry behavior isolated so one provider does not affect another. Update README.md, README.zh-CN.md, PRIVACY.md, SECURITY.md, and tests. Run npm test, npm run check, and npm run package. Then explain how to reload the unpacked extension and test it on real YouTube and Bilibili videos.`;
   assert.ok(optionsPage.includes(`>${customizationPrompt}</textarea>`));
   assert.doesNotMatch(customizationPrompt, /Documents|USERPROFILE/);
 
@@ -179,8 +197,8 @@ test("release copy documents current scope without em dashes", () => {
   assert.doesNotMatch(publishedDocs, /optional custom-origin/i);
   assert.doesNotMatch(publishedDocs, /chosen AI provider/i);
   assert.doesNotMatch(publishedDocs, /configure a different OpenAI-compatible/i);
-  assert.match(readme, /published version supports DeepSeek V4 Flash as its only AI provider/i);
-  assert.match(chineseReadme, /发布版本只支持 DeepSeek V4 Flash/);
+  assert.match(readme, /fixed OpenAI-compatible gateway and model/i);
+  assert.match(chineseReadme, /固定使用一个 OpenAI 兼容网关和模型/);
 });
 
 test("notes filters preserve selected contrast and expose pressed state", () => {
@@ -225,7 +243,8 @@ test("runtime has no source-file credential dependency or retired model", () => 
   assert.doesNotMatch(runtime, /\bCONFIG\./);
   assert.doesNotMatch(runtime, /importScripts\(["']config\.js/);
   assert.doesNotMatch(runtime, /\bdeepseek-chat\b/);
-  assert.match(runtime, /deepseek-v4-flash/);
+  assert.doesNotMatch(runtime, /deepseek-v4-flash/);
+  assert.match(runtime, /gpt-5\.6-sol/);
 });
 
 test("retired Remix and reader files are absent", () => {

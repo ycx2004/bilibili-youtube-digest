@@ -4,28 +4,43 @@
 
 Turn every YouTube video into a resource for deep learning. YouTube Digest brings transcripts, bilingual translation, AI overviews, explanations, and timestamped notes into one Chrome side panel, so you can study ideas and language without losing your place.
 
+This local remix also supports standard Bilibili `BV` video pages, including multi-part videos. Bilibili subtitle tracks are read directly from Bilibili with your signed-in browser session, so they do not consume Supadata credits.
+
 - Turn captions into a readable, searchable learning resource.
 - Learn languages with the original transcript, a Simplified Chinese translation, or an aligned bilingual view.
 - Build understanding with an AI overview, chapters, key quotes, and selected-text explanations.
 - Navigate long videos by clicking timestamps in the transcript, overview, or notes.
 - Save polished timestamped notes for later study.
 - Keep control of your data with your own API keys, local Chrome storage, and no analytics or telemetry.
+- Use the same transcript, translation, overview, explanation, export, and timestamp navigation workflow on supported Bilibili videos.
+- Open the Bilibili side panel from an in-page **Digest** control and capture the current moment from the player **Note** control.
 
 YouTube Digest is a bring-your-own-key project installed locally from GitHub. It is not available through the Chrome Web Store, does not include API credits, and does not run a developer-operated server.
+
+## Bilibili subtitle reliability in v1.3.4
+
+Bilibili can occasionally return stale or mismatched player metadata while a video or multi-part page is loading. Version 1.3.4 protects against showing subtitles from the wrong video or part:
+
+- It binds every subtitle request to the current `BV` ID, `?p=` part, and CID.
+- It retries unstable player metadata up to 10 times and checks alternate subtitle tracks when needed.
+- It validates AI subtitle URLs against the current CID and rejects subtitle timing that is suspiciously short or longer than the video.
+- It automatically invalidates Bilibili caches created by older extraction policies.
+
+Extraction can take several seconds while these checks run. If no track can be verified, the extension reports a subtitle mismatch or no-transcript error instead of displaying potentially incorrect subtitles.
 
 ## Install with your coding agent
 
 You do not need to understand the code or use the command line. Send this message to your coding agent:
 
-> Download or clone this project into a permanent folder I choose, tell me its exact full path, and use that same folder for Chrome's Load unpacked step. If I need a suggestion during this first installation, offer `~/Documents/youtube-digest` on macOS or Linux, or `%USERPROFILE%\Documents\youtube-digest` on Windows, but do not assume either path. Walk me through installation and setup in simple terms. https://github.com/zarazhangrui/youtube-digest
+> Download or clone this project into a permanent folder I choose, tell me its exact full path, and use that same folder for Chrome's Load unpacked step. If I need a suggestion during this first installation, offer `~/Documents/youtube-digest` on macOS or Linux, or `%USERPROFILE%\Documents\youtube-digest` on Windows, but do not assume either path. Walk me through installation and setup in simple terms. https://github.com/ycx2004/bilibili-youtube-digest
 
 Your agent should:
 
 1. Ask where you want to keep the project, download or clone it there, and tell you the exact full path. If you want a suggestion, it can offer `~/Documents/youtube-digest` on macOS or Linux, or `%USERPROFILE%\Documents\youtube-digest` on Windows.
-2. Open the official Supadata and DeepSeek pages below and help you create your own accounts.
+2. Open the Supadata or AI gateway pages below if you want the YouTube or AI features that use them.
 3. Walk you through selecting the exact project folder you chose in Chrome with **Load unpacked**.
 4. Show you where to enter your API keys in the extension's **Settings** page.
-5. Open a YouTube video with captions and confirm the transcript and translation work.
+5. Open a YouTube video with captions and a signed-in Bilibili `BV` video with a subtitle track, then confirm both workflows.
 
 Keep this folder in the same place after installation. If you move or delete it, Chrome's unpacked extension stops working until you load the extension again from its new permanent folder.
 
@@ -35,7 +50,7 @@ Never paste an API key into an AI chat, source file, screenshot, or public messa
 
 If you prefer to do it yourself:
 
-1. Open [github.com/zarazhangrui/youtube-digest](https://github.com/zarazhangrui/youtube-digest).
+1. Open [github.com/ycx2004/bilibili-youtube-digest](https://github.com/ycx2004/bilibili-youtube-digest).
 2. Choose **Code**, then **Download ZIP**.
 3. Choose a permanent folder and unzip the project there. Optional suggestions are `~/Documents/youtube-digest` on macOS or Linux, or `%USERPROFILE%\Documents\youtube-digest` on Windows. You may use a different folder.
 4. In Chrome, open `chrome://extensions`.
@@ -44,14 +59,16 @@ If you prefer to do it yourself:
 7. Select the exact project folder you chose, which must contain `manifest.json`.
 8. Pin YouTube Digest from Chrome's Extensions menu if you want quick access.
 
-Because this is an unpacked extension, it does not update automatically. After downloading an update or changing local files, click **Reload** on the YouTube Digest card at `chrome://extensions`, then refresh open YouTube tabs. Moving or deleting the source folder breaks the unpacked extension until you load it again from the new location.
+Because this is an unpacked extension, it does not update automatically. After downloading an update or changing local files, click **Reload** on the YouTube Digest card at `chrome://extensions`, then refresh open YouTube and Bilibili tabs. Moving or deleting the source folder breaks the unpacked extension until you load it again from the new location.
 
 ## Set up your API keys
 
-YouTube Digest needs two keys under your own provider accounts:
+YouTube Digest can use two keys under your own provider accounts:
 
-1. A **Supadata API key** to retrieve YouTube transcripts.
-2. A **DeepSeek API key** for overviews, explanations, translation, and automatic note polishing.
+1. A **Supadata API key** to retrieve YouTube transcripts. It is not used for Bilibili.
+2. An **AI gateway API key** for GPT-5.6 SOL overviews, explanations, translation, and automatic note polishing on either platform.
+
+Both fields can be left blank until you use the matching feature. Reading an original Bilibili subtitle track does not require either key, but Bilibili may require you to be signed in on its website before it lists subtitle tracks.
 
 ### Get a Supadata API key
 
@@ -63,31 +80,30 @@ YouTube Digest needs two keys under your own provider accounts:
 
 See the [official Supadata documentation](https://docs.supadata.ai/) if the dashboard flow changes.
 
-### Get a DeepSeek API key
+### Get an AI gateway key
 
-1. Open the official [DeepSeek API Keys page](https://platform.deepseek.com/api_keys).
-2. Sign in or create a DeepSeek Platform account when prompted.
-3. Choose **Create new API key**, give it a recognizable name such as `YouTube Digest`, and create it.
-4. Copy the key immediately. The full key may only be shown once.
-5. Paste it into **DeepSeek API key** in YouTube Digest Settings.
-6. If DeepSeek reports insufficient balance, add credit in your DeepSeek Platform account and try again.
-
-See the [official DeepSeek API documentation](https://api-docs.deepseek.com/) for current account and API details.
+1. Open the configured [AI gateway dashboard](https://aws2.vling.org/).
+2. Sign in with the account that has access to `gpt-5.6-sol`.
+3. Create or rotate an API key in that account. If a key was ever pasted into a chat, screenshot, log, or source file, revoke it and create a new one.
+4. Paste the new key into **AI gateway API key** in YouTube Digest Settings.
+5. Check the gateway account's quota, rate limits, terms, retention policy, and pricing before using AI features.
 
 Open **Settings** from the side panel. You can also open the YouTube Digest **Options** page from its card at `chrome://extensions` or by right-clicking its toolbar icon. Paste keys only into these Settings fields. Never paste a key into an AI chat, repository file, screenshot, or public message.
 
-The published version supports DeepSeek V4 Flash as its only AI provider:
+This local version uses one fixed OpenAI-compatible gateway and model:
 
 ```text
-Base URL: https://api.deepseek.com
-Model: deepseek-v4-flash
+Endpoint: https://aws2.vling.org/v1/chat/completions
+Model: gpt-5.6-sol
 ```
 
-YouTube Digest sends every DeepSeek request in non-thinking mode for responsive, predictable interactions. The endpoint and model are fixed in Settings, so the only AI credential you enter is your DeepSeek API key. To use another provider or model, copy the safe customization prompt in Settings and give it to a coding agent for your local copy. Never add an API key to that prompt or chat.
+The endpoint and model are fixed in Settings, so the only AI credential you enter is the gateway API key. The request uses the OpenAI-compatible Chat Completions format and does not send fields specific to the previous provider. To use another provider or model, copy the safe customization prompt in Settings and give it to a coding agent. Never add an API key to that prompt or chat.
 
 Keys and settings are stored in Chrome's local extension storage on your device. Release builds do not include or use `config.js`.
 
 ## Use YouTube Digest
+
+### YouTube
 
 1. Open a standard YouTube watch page with captions.
 2. Click the YouTube Digest extension icon to open the side panel.
@@ -96,17 +112,29 @@ Keys and settings are stored in Chrome's local extension storage on your device.
 5. Select transcript text when you want an AI explanation.
 6. Save a note from the player or a key quote, then revisit it from **Notes**.
 
+### Bilibili
+
+1. Sign in to Bilibili in Chrome, then open a standard `https://www.bilibili.com/video/BV...` page with a native or AI subtitle track.
+2. If it is a multi-part video, open the part you want first. Each `?p=` part has its own transcript, cache, translation, and notes.
+3. Click **Digest** in the Bilibili video toolbar, or click the YouTube Digest extension icon, to open the side panel.
+4. Read, translate, search, export, or analyze the transcript just as you would on YouTube. Clicking a timestamp seeks the Bilibili player.
+5. Move the pointer over the player and click **Note**, or press `n` while you are not typing, to save the current moment. The note is attached to the exact `BV` video and `?p=` part.
+
 ## What works today
 
 - Google Chrome 116 or newer, using the Side Panel API.
 - Standard `youtube.com/watch` video pages.
+- Standard desktop `www.bilibili.com/video/BV...` pages, including `?p=` multi-part videos.
 - Native subtitle tracks returned by Supadata. YouTube Digest prefers English when available, but may show another native language.
+- Native or AI subtitle tracks listed by Bilibili. The extension prefers the active subtitle language. When no active track is available, it avoids translated tracks first, then prefers Chinese, English, and other available languages. Version 1.3.4 verifies the current `BV` ID, `?p=` part, CID, subtitle URL, and timing before accepting a track, and automatically discards older Bilibili digest caches.
 - Original, Simplified Chinese, and aligned bilingual transcript views.
 - AI overviews, selected-text explanations, translation, and automatic note polishing.
 - Local notes and a local cache for recent transcript and digest results.
-- DeepSeek V4 Flash for all published AI features. Other providers require a local code adaptation and are not supported by this published version.
+- GPT-5.6 SOL through `aws2.vling.org` for all AI features in this local version.
 
-Shorts, live streams, private or access-restricted videos, and videos without an available native transcript may not work. Firefox, Safari, mobile browsers, and other Chromium browsers are not currently tested or supported.
+YouTube Shorts, live streams, private or access-restricted videos, and videos without an available native transcript may not work. On Bilibili, bangumi pages, paid courses, live streams, mobile pages, and subtitles burned into the picture are not supported. Firefox, Safari, mobile browsers, and other Chromium browsers are not currently tested or supported.
+
+Bilibili may hide its subtitle list when you are signed out. A visible subtitle in the picture is not necessarily an extractable subtitle track. If the extension asks you to sign in, sign in to Bilibili, refresh the video tab, and retry.
 
 YouTube Digest forces Supadata's `mode=native`. It does not request AI-generated transcripts or perform local audio transcription when native captions are unavailable.
 
@@ -122,21 +150,7 @@ The [Supadata transcript documentation](https://docs.supadata.ai/get-transcript)
 
 With the current native-only behavior, the free tier can cover roughly 100 transcript lookups per month when each request succeeds once. Retries and unavailable-caption lookups also consume credits, so actual successful-video coverage can be lower.
 
-DeepSeek usage is separate from Supadata. DeepSeek may apply its own free quota, rate limits, or charges. YouTube Digest does not collect payments or resell access. Set spending limits and monitor both accounts. The estimate below explains the current DeepSeek translation cost.
-
-## DeepSeek V4 Flash translation cost estimate
-
-Current as of August 10, 2026, DeepSeek lists the following prices per 1 million tokens on its official [pricing page](https://api-docs.deepseek.com/quick_start/pricing/):
-
-- Cache-hit input: **$0.0028 USD**.
-- Cache-miss input: **$0.14 USD**.
-- Output: **$0.28 USD**.
-
-DeepSeek says these prices may increase soon, so check the current pricing page before relying on this estimate. Its official [token usage guide](https://api-docs.deepseek.com/quick_start/token_usage/) estimates about 0.3 token per English character and about 0.6 token per Chinese character. Its [context caching guide](https://api-docs.deepseek.com/guides/kv_cache/) explains the automatic best-effort disk cache used for repeated prefixes.
-
-A measured 20-minute English talk contained **2,935 spoken English words** and 15,433 transcript characters. With YouTube Digest's current grouping, it became 128 semantic segments and 43 requests of three segments each. Repeated prompts and JSON brought the rendered input to about 108,528 English characters, or **about 32,600 input tokens** using DeepSeek's 0.3 token per English character heuristic. The translated Chinese JSON output is estimated at about 3,500 to 4,500 tokens using the 0.6 token per Chinese character heuristic, plus JSON and ID overhead.
-
-If all input is billed as cache miss, input costs about $0.0046 and output costs about $0.0010 to $0.0013, for a total of about $0.0056 to $0.0059. When much of the repeated system prompt hits DeepSeek's automatic best-effort cache, a realistic lower end is about $0.002 to $0.003. A practical estimate for fully translating this talk is therefore **$0.002 to $0.006 USD, about ¥0.02 to ¥0.04**.
+AI gateway usage is separate from Supadata. The gateway operator may apply its own quota, rate limits, subscription rules, or charges. YouTube Digest does not collect payments or resell access. No cost estimate is included because the gateway's public dashboard does not publish a stable model price for this configuration.
 
 Translation is lazy and progressive. Cached segments are reused, and only rows you request by scrolling into them incur calls. Retries, provider behavior, and pricing changes can increase the final cost.
 
@@ -162,12 +176,13 @@ If you want another AI provider or model, first open the exact YouTube Digest pr
 
 YouTube Digest makes provider requests directly from the extension:
 
-1. It sends a canonical YouTube watch URL to Supadata to request the native transcript.
-2. It sends the transcript and relevant video metadata to DeepSeek when you request AI features.
-3. Focused features send only the content they need, such as selected text with context or small transcript batches for translation.
-4. It stores keys, settings, notes, and recent cache entries locally in Chrome.
+1. For YouTube, it sends a canonical watch URL to Supadata to request the native transcript.
+2. For Bilibili, the content script requests video metadata, the available subtitle list, and the selected subtitle document directly from Bilibili using the browser-managed Bilibili session. It never reads or stores your Bilibili cookie.
+3. It sends the transcript and relevant video metadata to `https://aws2.vling.org` only when you request AI features.
+4. Focused features send only the content they need, such as selected text with context or small transcript batches for translation.
+5. It stores keys, settings, notes, and recent cache entries locally in Chrome.
 
-There is no YouTube Digest account system, advertising, analytics, or telemetry. Supadata and DeepSeek still receive data under their own terms and privacy policies. See [PRIVACY.md](PRIVACY.md) for details.
+There is no YouTube Digest account system, advertising, analytics, or telemetry. Supadata and the configured AI gateway still receive data under their own terms and privacy policies. See [PRIVACY.md](PRIVACY.md) for details.
 
 ## Troubleshooting
 
@@ -179,18 +194,28 @@ There is no YouTube Digest account system, advertising, analytics, or telemetry.
 - If you have an older downloaded copy, resizing the YouTube window horizontally once may reveal the button. Then download the latest version so resizing is no longer required.
 - If it is still missing, ask your coding agent to inspect the content script on that exact video page.
 
+### The Digest or Note button is missing on a Bilibili video
+
+- At `chrome://extensions`, find YouTube Digest and click **Reload**, then refresh the Bilibili tab. Reloading the extension alone does not update an already-open page.
+- Confirm that the page uses the standard desktop `https://www.bilibili.com/video/BV...` format. Bangumi, live, course, and mobile pages are not supported.
+- Wait for the Bilibili toolbar and player to finish loading after opening a video or changing `?p=`. The **Digest** control appears in the video toolbar.
+- Move the pointer inside the video player to reveal **Note**. It stays hidden while the player is idle so it does not cover the video.
+- If Bilibili replaced its page controls but a button did not move, resize the window once. If the problem continues, ask your coding agent to inspect that exact page.
+
 ### The side panel does not open
 
-- Confirm that you are on a standard `https://www.youtube.com/watch?...` page.
+- Confirm that you are on a standard `https://www.youtube.com/watch?...` or `https://www.bilibili.com/video/BV...` page.
 - At `chrome://extensions`, confirm YouTube Digest is enabled and click **Reload**.
 - Refresh the YouTube tab after reloading the extension.
 - Ask your coding agent to inspect the extension if the problem continues.
 
 ### YouTube Digest asks for setup
 
-- Open **Settings** and save both a Supadata key and a DeepSeek key.
-- This published version uses the fixed DeepSeek V4 Flash endpoint and model. There are no Base URL or Model fields to configure.
-- If Settings says a legacy custom provider was removed, enter a DeepSeek key. The old AI key was cleared so it could not be reused with the wrong service.
+- Add a Supadata key before retrieving YouTube transcripts.
+- Add a newly rotated AI gateway key before using overviews, explanations, translation, or automatic note polishing.
+- Original Bilibili transcripts do not require either API key, but Bilibili may require a signed-in website session.
+- This local version uses the fixed `aws2.vling.org` endpoint and `gpt-5.6-sol` model. There are no Base URL or Model fields to configure.
+- When upgrading from another AI provider, the extension clears the old AI key so it cannot be sent to the new gateway.
 
 ### No transcript is found
 
@@ -200,11 +225,21 @@ There is no YouTube Digest account system, advertising, analytics, or telemetry.
 
 YouTube Digest will not fall back to generated transcription.
 
+### Bilibili asks you to sign in or finds no subtitle
+
+- Sign in at `www.bilibili.com`, refresh the video tab, and click the extension icon again.
+- Confirm the page is a standard `/video/BV...` URL rather than bangumi, live, course, or mobile content.
+- Switch to the intended `?p=` part before opening the digest.
+- Confirm the player offers a selectable native or AI subtitle track. Text burned into the video image cannot be extracted.
+- Allow several seconds for the extension to retry and verify Bilibili metadata. It can make up to 10 attempts before reporting an error.
+- A subtitle mismatch error means Bilibili did not return a track that could be safely matched to the current video and part. Refresh the page and retry; the extension deliberately does not display the unverified track.
+- After reloading this unpacked extension, refresh already-open Bilibili tabs so the new content script is installed.
+
 ### AI requests fail
 
-- A `401` or `403` usually means the DeepSeek key or account access is invalid.
-- A `429` usually means a DeepSeek rate or spending limit was reached.
-- Confirm the key was created in the DeepSeek Platform account linked above and that the account has available credit.
+- A `401` or `403` usually means the gateway key or model access is invalid.
+- A `429` usually means the gateway account reached a rate or quota limit.
+- Confirm the key was newly generated in the configured gateway account and that the account can access `gpt-5.6-sol`.
 - If you adapted a local copy for another model, use the Settings customization prompt again and ask your coding agent to inspect that local implementation.
 
 Never share API keys, private transcripts, or personal notes in chats, screenshots, or logs.
@@ -219,7 +254,7 @@ npm run check
 npm run package
 ```
 
-The agent should also reload the unpacked extension in Chrome and test several real YouTube videos. Automated checks do not prove that live provider requests and YouTube interactions work.
+The agent should also reload the unpacked extension in Chrome and test real YouTube and Bilibili videos. Automated checks do not prove that live provider requests and page interactions work.
 
 ## License
 
