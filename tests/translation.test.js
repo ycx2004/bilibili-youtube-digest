@@ -362,7 +362,7 @@ test("Bilibili transcript routing uses the exact tab without a Supadata key", as
   assert.equal(sent[0].message.video.cacheKey, video.cacheKey);
 });
 
-test("AI requests use the GPT-5.6 SOL gateway contract", async () => {
+test("AI requests use the configured provider contract", async () => {
   const gatewayRequests = [];
   const successfulFetch = (requests) => async (_url, options) => {
     requests.push(JSON.parse(options.body));
@@ -392,6 +392,33 @@ test("AI requests use the GPT-5.6 SOL gateway contract", async () => {
   assert.deepEqual(gatewayRequests[0].response_format, {
     type: "json_object",
   });
+
+  const customRequests = [];
+  const custom = loadBackgroundHelpers({
+    settings: {
+      provider: "openai",
+      aiApiKey: "test-key",
+      aiBaseUrl: "https://api.openai.com/v1",
+      aiModel: "gpt-4o-mini",
+    },
+    fetchImpl: async (url, options) => {
+      customRequests.push({ url, body: JSON.parse(options.body) });
+      return {
+        ok: true,
+        json: async () => ({ choices: [{ message: { content: "ok" } }] }),
+      };
+    },
+  });
+  await custom.requestAiCompletion({
+    maxTokens: 64,
+    temperature: 0.3,
+    messages: [{ role: "user", content: "Hello." }],
+  });
+  assert.equal(customRequests[0].url, "https://api.openai.com/v1/chat/completions");
+  assert.equal(customRequests[0].body.model, "gpt-4o-mini");
+  assert.equal(customRequests[0].body.max_tokens, 64);
+  assert.equal(customRequests[0].body.temperature, 0.3);
+  assert.equal(Object.hasOwn(customRequests[0].body, "max_completion_tokens"), false);
 
   const backgroundSource = read("background.js");
   assert.equal(

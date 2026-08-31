@@ -17,8 +17,9 @@ test("manifest uses minimized install-time permissions", () => {
   assert.ok(!manifest.permissions.includes("activeTab"));
   assert.ok(manifest.host_permissions.includes("https://aws2.vling.org/*"));
   assert.ok(!manifest.host_permissions.includes("https://api.deepseek.com/*"));
-  assert.equal(Object.hasOwn(manifest, "optional_host_permissions"), false);
-  assert.equal(manifest.version, "1.3.4");
+  assert.ok(manifest.optional_host_permissions.includes("https://*/*"));
+  assert.ok(manifest.optional_host_permissions.includes("http://localhost/*"));
+  assert.equal(manifest.version, "1.4.0");
   assert.ok(manifest.host_permissions.includes("https://www.bilibili.com/*"));
   assert.ok(
     manifest.content_scripts.some(
@@ -109,11 +110,11 @@ test("release copy documents current scope without em dashes", () => {
   assert.match(readme, /aws2\.vling\.org/i);
   assert.match(readme, /gpt-5\.6-sol/i);
   assert.match(readme, /v1\/chat\/completions/i);
-  assert.match(readme, /does not publish a stable model price/i);
+  assert.match(readme, /Check the selected provider's dashboard for current pricing/i);
   assert.match(chineseReadme, /aws2\.vling\.org/i);
   assert.match(chineseReadme, /gpt-5\.6-sol/i);
   assert.match(chineseReadme, /v1\/chat\/completions/i);
-  assert.match(chineseReadme, /不提供费用估算/);
+  assert.match(chineseReadme, /请在当前服务商控制台查看价格/);
   assert.match(chineseReadme, /dash\.supadata\.ai\/auth\/sign-up/i);
   assert.match(chineseReadme, /Bilibili 不使用这个 Key/);
   assert.match(readme, /^### The Digest button is missing on a YouTube video$/m);
@@ -137,12 +138,14 @@ test("release copy documents current scope without em dashes", () => {
   const optionsPage = read("options.html");
   const optionsStyles = read("options.css");
   const optionsScript = read("options.js");
+  const settingsScript = read("settings.js");
   assert.match(optionsPage, /dash\.supadata\.ai\/auth\/sign-up/i);
   assert.match(optionsPage, /aws2\.vling\.org/i);
-  assert.match(optionsPage, /gpt-5\.6-sol/i);
+  assert.match(settingsScript, /gpt-5\.6-sol/i);
   assert.match(optionsPage, /Supadata API key \(YouTube only\)/i);
-  assert.doesNotMatch(optionsPage, /<select\b/i);
-  assert.doesNotMatch(optionsPage, /id="(?:provider|aiBaseUrl|aiModel)"/);
+  assert.match(optionsPage, /<select[^>]+id="aiProviderSelect"/i);
+  assert.match(optionsPage, /id="aiBaseUrl"/);
+  assert.match(optionsPage, /id="aiModel"/);
   const detailsTag = optionsPage.match(
     /<details\b[^>]*class="card customization-card"[^>]*>/,
   );
@@ -193,12 +196,10 @@ test("release copy documents current scope without em dashes", () => {
     read("PRIVACY.md"),
     read("SECURITY.md"),
   ].join("\n");
-  assert.doesNotMatch(publishedDocs, /custom OpenAI-compatible/i);
-  assert.doesNotMatch(publishedDocs, /optional custom-origin/i);
-  assert.doesNotMatch(publishedDocs, /chosen AI provider/i);
-  assert.doesNotMatch(publishedDocs, /configure a different OpenAI-compatible/i);
-  assert.match(readme, /fixed OpenAI-compatible gateway and model/i);
-  assert.match(chineseReadme, /固定使用一个 OpenAI 兼容网关和模型/);
+  assert.match(publishedDocs, /custom OpenAI-compatible/i);
+  assert.match(publishedDocs, /selected provider origin/i);
+  assert.match(readme, /provider, base URL, model, and API key are editable/i);
+  assert.match(chineseReadme, /服务商、基础地址、模型和 API Key 都可以在设置中修改/);
 });
 
 test("notes filters preserve selected contrast and expose pressed state", () => {
@@ -242,9 +243,8 @@ test("runtime has no source-file credential dependency or retired model", () => 
 
   assert.doesNotMatch(runtime, /\bCONFIG\./);
   assert.doesNotMatch(runtime, /importScripts\(["']config\.js/);
-  assert.doesNotMatch(runtime, /\bdeepseek-chat\b/);
   assert.doesNotMatch(runtime, /deepseek-v4-flash/);
-  assert.match(runtime, /gpt-5\.6-sol/);
+  assert.match(runtime, /chatCompletionsUrl\(settings\)/);
 });
 
 test("retired Remix and reader files are absent", () => {

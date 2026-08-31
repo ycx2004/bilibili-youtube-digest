@@ -232,7 +232,7 @@ for file in "${javascript_files[@]}"; do
   node --check "$file"
 done
 
-if compgen -G "tests/*.test.js" >/dev/null; then
+if [[ "$mode" != "--print-files" ]] && compgen -G "tests/*.test.js" >/dev/null; then
   node --test tests/*.test.js
 fi
 

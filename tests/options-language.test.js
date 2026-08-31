@@ -153,9 +153,21 @@ test("customization prompt switches languages and preserves technical values", (
   const chinesePrompt = options.translate("zh-CN", "customizationPrompt");
 
   assert.match(html, /placeholder="Paste your Supadata key"/);
-  assert.match(html, /placeholder="Paste a newly rotated gateway key"/);
+  assert.match(html, /placeholder="Paste the key for this provider"/);
   assert.match(html, /https:\/\/dash\.supadata\.ai\/auth\/sign-up/);
-  assert.match(html, /https:\/\/aws2\.vling\.org\//);
+  assert.match(html, /aws2\.vling\.org/);
+  assert.match(html, /id="aiProviderSelect"/);
+  assert.match(html, /id="aiBaseUrl"/);
+  assert.match(html, /id="aiModel"/);
+  const settingsApi = require("../settings.js");
+  assert.equal(
+    settingsApi.getProviderPreset("vling-openai-compatible").baseUrl,
+    "https://aws2.vling.org/v1",
+  );
+  assert.equal(
+    settingsApi.getProviderPreset("vling-openai-compatible").model,
+    "gpt-5.6-sol",
+  );
   assert.ok(html.includes(`>${englishPrompt}</textarea>`));
   assert.match(chinesePrompt, /^请把当前本地 YouTube Digest 工作区改为使用/);
   assert.notEqual(chinesePrompt, englishPrompt);
@@ -234,6 +246,76 @@ test("copy helper writes the current edited textarea value", async () => {
   );
 
   assert.deepEqual(writes, ["My edited prompt for [PROVIDER] and [MODEL]"]);
+});
+
+test("provider presets update URL and model fields", () => {
+  const fields = { aiBaseUrl: { value: "" }, aiModel: { value: "" } };
+  assert.equal(
+    options.applyProviderPreset(require("../settings.js"), "openai", fields),
+    true,
+  );
+  assert.equal(fields.aiBaseUrl.value, "https://api.openai.com/v1");
+  assert.equal(fields.aiModel.value, "gpt-4o-mini");
+  assert.equal(
+    options.applyProviderPreset(require("../settings.js"), "custom", fields),
+    false,
+  );
+});
+
+test("changing provider destination never reuses the previous key", () => {
+  const settingsApi = require("../settings.js");
+  const unchanged = options.preserveKeyForProviderDestination(
+    {
+      provider: "vling-openai-compatible",
+      aiBaseUrl: "https://aws2.vling.org/v1",
+      aiApiKey: "old-key",
+    },
+    "vling-openai-compatible",
+    "https://aws2.vling.org/v1",
+    "old-key",
+    settingsApi,
+  );
+  assert.deepEqual(unchanged, {
+    destinationChanged: false,
+    providerChanged: false,
+    aiApiKey: "old-key",
+  });
+
+  const changed = options.preserveKeyForProviderDestination(
+    {
+      provider: "vling-openai-compatible",
+      aiBaseUrl: "https://aws2.vling.org/v1",
+      aiApiKey: "old-key",
+    },
+    "openai",
+    "https://api.openai.com/v1",
+    "old-key",
+    settingsApi,
+  );
+  assert.deepEqual(changed, {
+    destinationChanged: true,
+    providerChanged: true,
+    aiApiKey: "",
+  });
+});
+
+test("provider permission requests are limited to the selected origin", async () => {
+  const calls = [];
+  const chromeApi = {
+    permissions: {
+      async request(value) {
+        calls.push(["request", value]);
+        return true;
+      },
+    },
+  };
+  const granted = await options.requestProviderOriginPermission(
+    chromeApi,
+    require("../settings.js"),
+    "https://api.openai.com/v1",
+  );
+  assert.equal(granted, true);
+  assert.deepEqual(calls, [["request", { origins: ["https://api.openai.com/*"] }]]);
 });
 
 test("localized prompt updates preserve the textarea selection and scroll", () => {

@@ -25,13 +25,13 @@ There is no guaranteed response time or bug-bounty program. Please allow a reaso
 Examples include:
 
 - API keys or private content included in source, logs, screenshots, or release ZIPs;
-- requests to network origins outside the documented YouTube, Bilibili, subtitle CDN, Supadata, and `aws2.vling.org` hosts;
+- requests to network origins outside the documented YouTube, Bilibili, subtitle CDN, Supadata, and the user-selected AI provider host;
 - script or HTML injection through transcript, metadata, service errors, or model output;
 - access to browsing data outside the documented YouTube and Bilibili video-page scope;
 - reading, copying, logging, or storing Bilibili session cookies instead of relying on browser-managed requests;
 - unintended transmission of notes, transcripts, or credentials;
 - a dependency or release-workflow compromise; and
-- bypasses of local data deletion, provider-key migration, or fixed AI gateway configuration controls.
+- bypasses of local data deletion, provider-key migration, or AI provider configuration controls.
 
 ## User security guidance
 
@@ -41,7 +41,7 @@ Examples include:
 - Do not reuse keys from production systems.
 - Never paste an API key into an AI chat, prompt, source file, screenshot, or public message.
 - Revoke keys immediately if a device, browser profile, ZIP, log, or screenshot exposes them.
-- When upgrading from another AI provider, use a newly created or rotated key for `aws2.vling.org`; do not reuse the old provider key.
+- When switching AI providers, use a newly created or rotated key for the selected provider; do not reuse a key from another provider.
 - Remember that Chrome local extension storage is not an encrypted password vault.
 
 The release tooling uses an explicit file allowlist and scans public files for common credential patterns, but automated checks cannot detect every secret.

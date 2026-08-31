@@ -37,7 +37,7 @@ You do not need to understand the code or use the command line. Send this messag
 Your agent should:
 
 1. Ask where you want to keep the project, download or clone it there, and tell you the exact full path. If you want a suggestion, it can offer `~/Documents/youtube-digest` on macOS or Linux, or `%USERPROFILE%\Documents\youtube-digest` on Windows.
-2. Open the Supadata or AI gateway pages below if you want the YouTube or AI features that use them.
+2. Open the Supadata or AI provider pages below if you want the YouTube or AI features that use them.
 3. Walk you through selecting the exact project folder you chose in Chrome with **Load unpacked**.
 4. Show you where to enter your API keys in the extension's **Settings** page.
 5. Open a YouTube video with captions and a signed-in Bilibili `BV` video with a subtitle track, then confirm both workflows.
@@ -66,7 +66,7 @@ Because this is an unpacked extension, it does not update automatically. After d
 YouTube Digest can use two keys under your own provider accounts:
 
 1. A **Supadata API key** to retrieve YouTube transcripts. It is not used for Bilibili.
-2. An **AI gateway API key** for GPT-5.6 SOL overviews, explanations, translation, and automatic note polishing on either platform.
+2. An **AI provider API key** for overviews, explanations, translation, and automatic note polishing on either platform.
 
 Both fields can be left blank until you use the matching feature. Reading an original Bilibili subtitle track does not require either key, but Bilibili may require you to be signed in on its website before it lists subtitle tracks.
 
@@ -80,24 +80,24 @@ Both fields can be left blank until you use the matching feature. Reading an ori
 
 See the [official Supadata documentation](https://docs.supadata.ai/) if the dashboard flow changes.
 
-### Get an AI gateway key
+### Configure an AI provider
 
-1. Open the configured [AI gateway dashboard](https://aws2.vling.org/).
-2. Sign in with the account that has access to `gpt-5.6-sol`.
-3. Create or rotate an API key in that account. If a key was ever pasted into a chat, screenshot, log, or source file, revoke it and create a new one.
-4. Paste the new key into **AI gateway API key** in YouTube Digest Settings.
-5. Check the gateway account's quota, rate limits, terms, retention policy, and pricing before using AI features.
+1. Open **Settings** and choose a provider preset: the default GPT-5.6 SOL gateway, OpenAI, DeepSeek, or OpenRouter.
+2. For another OpenAI-compatible service, choose **Custom OpenAI-compatible provider** and enter its HTTPS API base URL and model name.
+3. Create or rotate an API key in that provider's dashboard. If a key was ever pasted into a chat, screenshot, log, or source file, revoke it and create a new one.
+4. Paste the key into **AI provider API key** and save. Chrome will ask for access to the selected provider domain; allow it to enable requests.
+5. Check the provider's quota, rate limits, terms, retention policy, and pricing before using AI features.
 
 Open **Settings** from the side panel. You can also open the YouTube Digest **Options** page from its card at `chrome://extensions` or by right-clicking its toolbar icon. Paste keys only into these Settings fields. Never paste a key into an AI chat, repository file, screenshot, or public message.
 
-This local version uses one fixed OpenAI-compatible gateway and model:
+The default preset uses this OpenAI-compatible gateway and model:
 
 ```text
 Endpoint: https://aws2.vling.org/v1/chat/completions
 Model: gpt-5.6-sol
 ```
 
-The endpoint and model are fixed in Settings, so the only AI credential you enter is the gateway API key. The request uses the OpenAI-compatible Chat Completions format and does not send fields specific to the previous provider. To use another provider or model, copy the safe customization prompt in Settings and give it to a coding agent. Never add an API key to that prompt or chat.
+The provider, base URL, model, and API key are editable in Settings. Requests use the OpenAI-compatible Chat Completions format. The extension requests only the selected provider origin through Chrome's optional host permission flow. Never add an API key to a customization prompt or chat.
 
 Keys and settings are stored in Chrome's local extension storage on your device. Release builds do not include or use `config.js`.
 
@@ -130,7 +130,7 @@ Keys and settings are stored in Chrome's local extension storage on your device.
 - Original, Simplified Chinese, and aligned bilingual transcript views.
 - AI overviews, selected-text explanations, translation, and automatic note polishing.
 - Local notes and a local cache for recent transcript and digest results.
-- GPT-5.6 SOL through `aws2.vling.org` for all AI features in this local version.
+- GPT-5.6 SOL through `aws2.vling.org` by default, plus OpenAI, DeepSeek, OpenRouter, and custom OpenAI-compatible providers configured in Settings.
 
 YouTube Shorts, live streams, private or access-restricted videos, and videos without an available native transcript may not work. On Bilibili, bangumi pages, paid courses, live streams, mobile pages, and subtitles burned into the picture are not supported. Firefox, Safari, mobile browsers, and other Chromium browsers are not currently tested or supported.
 
@@ -150,7 +150,7 @@ The [Supadata transcript documentation](https://docs.supadata.ai/get-transcript)
 
 With the current native-only behavior, the free tier can cover roughly 100 transcript lookups per month when each request succeeds once. Retries and unavailable-caption lookups also consume credits, so actual successful-video coverage can be lower.
 
-AI gateway usage is separate from Supadata. The gateway operator may apply its own quota, rate limits, subscription rules, or charges. YouTube Digest does not collect payments or resell access. No cost estimate is included because the gateway's public dashboard does not publish a stable model price for this configuration.
+AI provider usage is separate from Supadata. Each provider may apply its own quota, rate limits, subscription rules, or charges. YouTube Digest does not collect payments or resell access. Check the selected provider's dashboard for current pricing.
 
 Translation is lazy and progressive. Cached segments are reused, and only rows you request by scrolling into them incur calls. Retries, provider behavior, and pricing changes can increase the final cost.
 
@@ -178,11 +178,11 @@ YouTube Digest makes provider requests directly from the extension:
 
 1. For YouTube, it sends a canonical watch URL to Supadata to request the native transcript.
 2. For Bilibili, the content script requests video metadata, the available subtitle list, and the selected subtitle document directly from Bilibili using the browser-managed Bilibili session. It never reads or stores your Bilibili cookie.
-3. It sends the transcript and relevant video metadata to `https://aws2.vling.org` only when you request AI features.
+3. It sends the transcript and relevant video metadata directly to the AI provider selected in Settings only when you request AI features.
 4. Focused features send only the content they need, such as selected text with context or small transcript batches for translation.
 5. It stores keys, settings, notes, and recent cache entries locally in Chrome.
 
-There is no YouTube Digest account system, advertising, analytics, or telemetry. Supadata and the configured AI gateway still receive data under their own terms and privacy policies. See [PRIVACY.md](PRIVACY.md) for details.
+There is no YouTube Digest account system, advertising, analytics, or telemetry. Supadata and the selected AI provider receive data under their own terms and privacy policies. See [PRIVACY.md](PRIVACY.md) for details.
 
 ## Troubleshooting
 
@@ -212,10 +212,10 @@ There is no YouTube Digest account system, advertising, analytics, or telemetry.
 ### YouTube Digest asks for setup
 
 - Add a Supadata key before retrieving YouTube transcripts.
-- Add a newly rotated AI gateway key before using overviews, explanations, translation, or automatic note polishing.
+- Add an AI provider key before using overviews, explanations, translation, or automatic note polishing.
 - Original Bilibili transcripts do not require either API key, but Bilibili may require a signed-in website session.
-- This local version uses the fixed `aws2.vling.org` endpoint and `gpt-5.6-sol` model. There are no Base URL or Model fields to configure.
-- When upgrading from another AI provider, the extension clears the old AI key so it cannot be sent to the new gateway.
+- Choose the intended provider and confirm its base URL, model, and API key. Chrome may show a permission prompt for a new provider domain.
+- When changing the provider destination, the extension clears the previous key unless you enter a new key in the same save action, so it cannot be sent to the wrong provider.
 
 ### No transcript is found
 
@@ -237,9 +237,9 @@ YouTube Digest will not fall back to generated transcription.
 
 ### AI requests fail
 
-- A `401` or `403` usually means the gateway key or model access is invalid.
-- A `429` usually means the gateway account reached a rate or quota limit.
-- Confirm the key was newly generated in the configured gateway account and that the account can access `gpt-5.6-sol`.
+- A `401` or `403` usually means the selected provider key or model access is invalid.
+- A `429` usually means the selected provider account reached a rate or quota limit.
+- Confirm the key was newly generated in the selected provider account and that the account can access the configured model.
 - If you adapted a local copy for another model, use the Settings customization prompt again and ask your coding agent to inspect that local implementation.
 
 Never share API keys, private transcripts, or personal notes in chats, screenshots, or logs.

@@ -37,7 +37,7 @@ Bilibili 在视频或多分 P 页面加载过程中，偶尔会返回过期或�
 你的 Agent 应该帮你：
 
 1. 先询问你想把项目长期保存在哪里，再下载或克隆到那里，并告诉你准确的完整路径。如果你需要建议，可以推荐 macOS 或 Linux 上的 `~/Documents/youtube-digest`，或 Windows 上的 `%USERPROFILE%\Documents\youtube-digest`。
-2. 在你需要 YouTube 字幕或 AI 功能时，打开下方 Supadata 或 AI 网关页面，指导你创建账号。
+2. 在你需要 YouTube 字幕或 AI 功能时，打开下方 Supadata 或 AI 服务商页面，指导你创建账号。
 3. 指导你在 Chrome 中通过“加载已解压的扩展程序”选择你刚才确定的那个准确项目文件夹。
 4. 告诉你应该在扩展的“设置”页面哪个位置填写 API Key。
 5. 打开一个带字幕的 YouTube 视频，再打开一个已登录且有字幕轨的 Bilibili `BV` 视频，确认两种流程都能使用。
@@ -66,7 +66,7 @@ Bilibili 在视频或多分 P 页面加载过程中，偶尔会返回过期或�
 YouTube Digest 可以使用你自己服务账号中的两个 Key：
 
 1. **Supadata API Key**，用于获取 YouTube 字幕，Bilibili 不使用这个 Key。
-2. **AI 网关 API Key**，用于通过 GPT-5.6 SOL 在两个平台上生成概览、讲解内容、翻译和自动润色笔记。
+2. **AI 服务商 API Key**，用于在两个平台上生成概览、讲解内容、翻译和自动润色笔记。
 
 在使用对应功能之前，这两个输入框都可以留空。阅读 Bilibili 原字幕不需要任何 API Key，但 Bilibili 可能要求你先在网站中登录，才会返回可用字幕轨列表。
 
@@ -80,24 +80,24 @@ YouTube Digest 可以使用你自己服务账号中的两个 Key：
 
 如果页面流程发生变化，请查看 [Supadata 官方文档](https://docs.supadata.ai/)。
 
-### 获取 AI 网关 API Key
+### 配置 AI 服务商
 
-1. 打开当前配置的 [AI 网关控制台](https://aws2.vling.org/)。
-2. 使用能够访问 `gpt-5.6-sol` 的账号登录。
-3. 在该账号中创建或轮换 API Key。如果某个 Key 曾经出现在 AI 对话、截图、日志或源代码中，请立即撤销并创建新 Key。
-4. 把新 Key 粘贴到 YouTube Digest 设置中的 **AI gateway API key**。
-5. 使用 AI 功能前，请查看网关账号的额度、限速、条款、数据保留政策和价格。
+1. 打开 **Settings**，选择服务商预设：默认 GPT-5.6 SOL 网关、OpenAI、DeepSeek 或 OpenRouter。
+2. 对于其他 OpenAI 兼容服务，请选择“自定义 OpenAI 兼容服务商”，填写 HTTPS API 基础地址和模型名称。
+3. 在服务商控制台创建或轮换 API Key。如果某个 Key 曾经出现在 AI 对话、截图、日志或源代码中，请立即撤销并创建新 Key。
+4. 把 Key 粘贴到 **AI 服务商 API 密钥** 并保存。Chrome 会请求访问当前服务商域名，允许后才能发送请求。
+5. 使用 AI 功能前，请查看服务商的额度、限速、条款、数据保留政策和价格。
 
 在侧边栏中打开 **Settings**。你也可以在 `chrome://extensions` 的 YouTube Digest 卡片中打开扩展选项。Key 只能粘贴到这些设置输入框中。不要把 Key 发送到 AI 对话、项目文件、截图或公开消息中。
 
-当前本地版本固定使用一个 OpenAI 兼容网关和模型：
+默认预设使用这个 OpenAI 兼容网关和模型：
 
 ```text
 Endpoint: https://aws2.vling.org/v1/chat/completions
 Model: gpt-5.6-sol
 ```
 
-设置中的接口地址和模型固定，唯一需要填写的 AI 凭据是网关 API Key。请求使用 OpenAI 兼容的 Chat Completions 格式，不会发送旧服务商的专有字段。如果想使用其他服务或模型，请在设置中复制安全的自定义 prompt，让编程 Agent 修改你自己的本地副本。不要把任何 API Key 放进 prompt 或对话。
+服务商、基础地址、模型和 API Key 都可以在设置中修改。请求使用 OpenAI 兼容的 Chat Completions 格式。扩展只会通过 Chrome 的可选主机权限请求当前服务商域名。不要把任何 API Key 放进自定义 prompt 或对话。
 
 API Key 和设置保存在你设备上的 Chrome 扩展本地存储中。发布包不会包含或使用 `config.js`。
 
@@ -130,7 +130,7 @@ API Key 和设置保存在你设备上的 Chrome 扩展本地存储中。发布�
 - 原文、简体中文和双语对照字幕。
 - AI 概览、选中文本讲解、翻译和自动润色笔记。
 - 本地笔记，以及最近字幕、概览和翻译的本地缓存。
-- 当前本地版本的所有 AI 功能都通过 `aws2.vling.org` 使用 GPT-5.6 SOL。
+- 默认通过 `aws2.vling.org` 使用 GPT-5.6 SOL，也支持在设置中配置 OpenAI、DeepSeek、OpenRouter 和其他 OpenAI 兼容服务商。
 
 YouTube Shorts、直播、私密视频、受访问限制的视频，以及没有原生字幕的视频可能无法使用。Bilibili 番剧页面、付费课程、直播、移动版页面，以及只有画面内烧录字幕的视频不受支持。目前没有测试 Firefox、Safari、移动浏览器或其他 Chromium 浏览器。
 
@@ -150,7 +150,7 @@ YouTube Digest 强制使用 Supadata 的 `mode=native`，不会在没有原生�
 
 按照当前只获取原生字幕的方式，如果每次请求都成功，免费版每月大约可以查询 100 个视频。重试和没有字幕的查询也会消耗额度，所以实际成功数量可能更少。
 
-AI 网关用量与 Supadata 分开计算。网关运营方可能设置自己的额度、限速、订阅规则或费用。YouTube Digest 不收款，也不转售 API 服务。由于网关公开控制台没有为当前配置发布稳定的模型价格，本文不提供费用估算。
+AI 服务商用量与 Supadata 分开计算。每个服务商可能设置自己的额度、限速、订阅规则或费用。YouTube Digest 不收款，也不转售 API 服务，请在当前服务商控制台查看价格。
 
 翻译是延迟按需和渐进式的。已缓存的分段会复用，只有滚动到并请求的字幕行才会发起调用。重试、服务商行为和价格变化都可能增加最终成本。
 
@@ -178,11 +178,11 @@ YouTube Digest 会直接从扩展向服务商发送请求：
 
 1. 对于 YouTube，把标准化的视频地址发送给 Supadata，用于获取原生字幕。
 2. 对于 Bilibili，内容脚本使用浏览器管理的 Bilibili 登录状态，直接向 Bilibili 请求视频信息、字幕轨列表和选中的字幕文件。扩展不会读取或保存 Bilibili Cookie。
-3. 只有当你使用 AI 功能时，才把字幕和相关视频信息发送到 `https://aws2.vling.org`。
+3. 只有当你使用 AI 功能时，才把字幕和相关视频信息直接发送到设置中选择的 AI 服务商。
 4. 翻译或讲解等功能只发送当前需要的内容，例如选中的文本和上下文，或少量字幕分段。
 5. API Key、设置、笔记和最近缓存保存在 Chrome 本地。
 
-YouTube Digest 没有账号系统、广告、分析统计或行为追踪。Supadata 和固定 AI 网关仍会按照各自的条款和隐私政策处理数据。详情请查看 [PRIVACY.md](PRIVACY.md)。
+YouTube Digest 没有账号系统、广告、分析统计或行为追踪。Supadata 和当前选择的 AI 服务商仍会按照各自的条款和隐私政策处理数据。详情请查看 [PRIVACY.md](PRIVACY.md)。
 
 ## 常见问题
 
@@ -212,10 +212,10 @@ YouTube Digest 没有账号系统、广告、分析统计或行为追踪。Supad
 ### YouTube Digest 提示需要设置
 
 - 获取 YouTube 字幕前，请添加 Supadata Key。
-- 使用概览、讲解、翻译或自动润色笔记前，请添加新创建或轮换的 AI 网关 Key。
+- 使用概览、讲解、翻译或自动润色笔记前，请添加 AI 服务商 Key。
 - 阅读 Bilibili 原字幕不需要 API Key，但 Bilibili 可能要求你先登录网站。
-- 当前本地版本固定使用 `aws2.vling.org` 端点和 `gpt-5.6-sol` 模型，没有需要填写的 Base URL 或 Model 字段。
-- 从其他 AI 服务升级时，扩展会清除旧 AI Key，避免把它发送到新的网关。
+- 请选择目标服务商，并确认基础地址、模型和 API Key。切换到新服务商时，Chrome 可能会显示新的域名权限请求。
+- 当服务商地址发生变化时，如果本次保存没有重新填写新 Key，扩展会清除旧 Key，避免把它发送给错误的服务商。
 
 ### 找不到字幕
 
@@ -237,9 +237,9 @@ YouTube Digest 不会自动改用 AI 生成字幕。
 
 ### AI 请求失败
 
-- `401` 或 `403` 通常表示网关 Key 无效，或账号没有模型访问权限。
-- `429` 通常表示网关账号达到了限速或额度上限。
-- 确认 Key 是在当前网关账号中新创建的，并且该账号可以访问 `gpt-5.6-sol`。
+- `401` 或 `403` 通常表示当前服务商 Key 无效，或账号没有模型访问权限。
+- `429` 通常表示当前服务商账号达到了限速或额度上限。
+- 确认 Key 是在当前服务商账号中新创建的，并且账号可以访问设置中的模型。
 - 如果你把本地副本改成了其他模型，请再次使用设置中的自定义 prompt，让编程 Agent 检查本地实现。
 
 不要在对话、截图或日志中分享 API Key、私密字幕或个人笔记。

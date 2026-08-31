@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "YouTube Digest",
-  "version": "1.3.4",
+  "version": "1.4.0",
   "minimum_chrome_version": "116",
   "description": "Turn YouTube and Bilibili videos into learning resources with transcripts, translation, AI overviews, and notes.",
   "permissions": ["sidePanel", "storage", "tabs", "scripting"],
@@ -10,6 +10,11 @@
     "https://www.bilibili.com/*",
     "https://api.supadata.ai/*",
     "https://aws2.vling.org/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
   ],
   "action": {
     "default_title": "Open YouTube Digest",

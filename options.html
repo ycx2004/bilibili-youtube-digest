@@ -39,7 +39,7 @@
         <p class="lede" data-i18n="lede">
           Keys are optional until you use the feature that needs them. They
           stay in this Chrome profile and are sent only to Supadata or the
-          configured AI gateway. This extension has no developer server or
+          selected AI provider. This extension has no developer server or
           analytics.
         </p>
       </header>
@@ -77,19 +77,66 @@
 
         <section class="card">
           <h2 data-i18n="aiProvider">AI provider</h2>
-          <div
-            class="provider-summary"
-            aria-label="Supported AI provider"
-            data-i18n-aria-label="providerSummaryLabel"
+
+          <label for="aiProviderSelect" data-i18n="providerPresetLabel"
+            >Provider preset</label
           >
-            <span class="provider-name">GPT-5.6 SOL</span>
-            <span class="provider-badge" data-i18n="providerBadge"
-              >via aws2.vling.org</span
+          <select id="aiProviderSelect" name="provider">
+            <option
+              value="vling-openai-compatible"
+              data-i18n="providerVling"
             >
+              GPT-5.6 SOL via aws2.vling.org
+            </option>
+            <option value="openai" data-i18n="providerOpenAi">OpenAI</option>
+            <option value="deepseek" data-i18n="providerDeepSeek">
+              DeepSeek
+            </option>
+            <option value="openrouter" data-i18n="providerOpenRouter">
+              OpenRouter
+            </option>
+            <option value="custom" data-i18n="providerCustom">
+              Custom OpenAI-compatible provider
+            </option>
+          </select>
+          <p class="help" data-i18n="providerPresetHelp">
+            Choose a preset, then edit the URL or model if your provider uses
+            different values.
+          </p>
+
+          <div class="provider-fields">
+            <div>
+              <label for="aiBaseUrl" data-i18n="aiBaseUrlLabel"
+                >API base URL</label
+              >
+              <input
+                id="aiBaseUrl"
+                name="aiBaseUrl"
+                type="url"
+                autocomplete="url"
+                spellcheck="false"
+                placeholder="https://api.example.com/v1"
+              />
+            </div>
+            <div>
+              <label for="aiModel" data-i18n="aiModelLabel">Model</label>
+              <input
+                id="aiModel"
+                name="aiModel"
+                type="text"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="provider-model-name"
+              />
+            </div>
           </div>
+          <p class="help" data-i18n="aiEndpointHelp">
+            Use the provider's OpenAI-compatible base URL. You may also paste a
+            full /chat/completions URL. HTTPS is required except for localhost.
+          </p>
 
           <label for="aiApiKey" data-i18n="aiApiKeyLabel"
-            >AI gateway API key</label
+            >AI provider API key</label
           >
           <input
             id="aiApiKey"
@@ -97,26 +144,15 @@
             type="password"
             autocomplete="off"
             spellcheck="false"
-            placeholder="Paste a newly rotated gateway key"
+            placeholder="Paste the key for this provider"
           />
-          <p class="help">
-            <span data-i18n="aiHelp"
-              >AI features use model <code>gpt-5.6-sol</code> at
-              <code>https://aws2.vling.org/v1/chat/completions</code>. Reading
-              the original transcript does not use this key.</span
-            >
-            <a
-              href="https://aws2.vling.org/"
-              target="_blank"
-              rel="noreferrer"
-              data-i18n="aiLink"
-              >Open the gateway dashboard</a
-            ><span data-i18n="aiHelpSuffix">.</span>
+          <p class="help" data-i18n="aiKeyHelp">
+            The key is stored locally and sent only to the configured provider.
           </p>
           <div class="privacy-note" data-i18n="privacyNote">
-            When you use AI features, this third-party gateway receives the
-            video transcript and relevant context. Review its operator, terms,
-            retention, and pricing before saving a key.
+            Saving may ask Chrome to allow access to the provider domain. Only
+            the selected origin is requested; declining leaves the old settings
+            unchanged.
           </div>
         </section>
 

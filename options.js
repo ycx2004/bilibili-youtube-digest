@@ -9,7 +9,7 @@ const YTD_OPTIONS = (() => {
       languageGroupLabel: "Interface language",
       heading: "Bring your own API keys",
       lede:
-        "Keys are optional until you use the feature that needs them. They stay in this Chrome profile and are sent only to Supadata or the configured AI gateway. This extension has no developer server or analytics.",
+        "Keys are optional until you use the feature that needs them. They stay in this Chrome profile and are sent only to Supadata or the selected AI provider. This extension has no developer server or analytics.",
       transcriptProvider: "Transcript provider",
       supadataApiKeyLabel: "Supadata API key (YouTube only)",
       supadataHelp:
@@ -18,15 +18,23 @@ const YTD_OPTIONS = (() => {
       supadataHelpSuffix:
         ". Supadata generates the key during onboarding.",
       aiProvider: "AI provider",
-      providerSummaryLabel: "Supported AI provider",
-      providerBadge: "via aws2.vling.org",
-      aiApiKeyLabel: "AI gateway API key",
-      aiHelp:
-        "AI features use model gpt-5.6-sol at https://aws2.vling.org/v1/chat/completions. Reading the original transcript does not use this key. ",
-      aiLink: "Open the gateway dashboard",
-      aiHelpSuffix: ".",
+      providerPresetLabel: "Provider preset",
+      providerVling: "GPT-5.6 SOL via aws2.vling.org",
+      providerOpenAi: "OpenAI",
+      providerDeepSeek: "DeepSeek",
+      providerOpenRouter: "OpenRouter",
+      providerCustom: "Custom OpenAI-compatible provider",
+      providerPresetHelp:
+        "Choose a preset, then edit the URL or model if your provider uses different values.",
+      aiBaseUrlLabel: "API base URL",
+      aiModelLabel: "Model",
+      aiEndpointHelp:
+        "Use the provider's OpenAI-compatible base URL. You may also paste a full /chat/completions URL. HTTPS is required except for localhost.",
+      aiApiKeyLabel: "AI provider API key",
+      aiKeyHelp:
+        "The key is stored locally and sent only to the configured provider.",
       privacyNote:
-        "When you use AI features, this third-party gateway receives the video transcript and relevant context. Review its operator, terms, retention, and pricing before saving a key.",
+        "Saving may ask Chrome to allow access to the provider domain. Only the selected origin is requested; declining leaves the old settings unchanged.",
       saveSettings: "Save settings",
       localRemix: "Local remix",
       customizationTitle: "Want to use another AI model?",
@@ -56,11 +64,13 @@ const YTD_OPTIONS = (() => {
       footer:
         'Read <a href="PRIVACY.md" target="_blank">PRIVACY.md</a> in the repository for the complete data-flow description.',
       migrationWarning:
-        "The AI provider changed to GPT-5.6 SOL. Your old AI key was cleared so it cannot be sent to the new gateway; your Supadata key was kept.",
+        "Older provider settings were normalized. An unverified AI key was cleared so it cannot be sent to the wrong provider.",
       saving: "Saving…",
-      addSupadataKey: "Add a Supadata API key.",
-      addAiKey: "Add an AI gateway API key.",
-      saved: "Saved. Reopen YouTube Digest to use these settings.",
+      providerPermissionDenied:
+        "Chrome access to this provider was not granted. Settings were not changed.",
+      providerKeyCleared:
+        "The previous AI key was cleared because the provider destination changed.",
+      saved: "Saved. New AI requests will use this provider.",
       saveFailed: "Could not save settings. Please try again.",
       copying: "Copying…",
       promptCopied: "Edited prompt copied.",
@@ -80,7 +90,7 @@ const YTD_OPTIONS = (() => {
       languageGroupLabel: "界面语言",
       heading: "使用你自己的 API 密钥",
       lede:
-        "在使用对应功能前，密钥可以留空。密钥仅保存在当前 Chrome 个人资料中，只会发送给 Supadata 或当前配置的 AI 网关。本扩展没有开发者服务器，也不使用分析服务。",
+        "在使用对应功能前，密钥可以留空。密钥仅保存在当前 Chrome 个人资料中，只会发送给 Supadata 或当前选择的 AI 服务商。本扩展没有开发者服务器，也不使用分析服务。",
       transcriptProvider: "字幕服务",
       supadataApiKeyLabel: "Supadata API 密钥（仅 YouTube）",
       supadataHelp:
@@ -88,15 +98,22 @@ const YTD_OPTIONS = (() => {
       supadataLink: "创建 Supadata 账号并获取密钥",
       supadataHelpSuffix: "。Supadata 会在引导流程中生成密钥。",
       aiProvider: "AI 服务",
-      providerSummaryLabel: "支持的 AI 服务",
-      providerBadge: "通过 aws2.vling.org",
-      aiApiKeyLabel: "AI 网关 API 密钥",
-      aiHelp:
-        "AI 功能通过 https://aws2.vling.org/v1/chat/completions 使用 gpt-5.6-sol。阅读原始字幕不使用此密钥。",
-      aiLink: "打开网关控制台",
-      aiHelpSuffix: "。",
+      providerPresetLabel: "服务商预设",
+      providerVling: "GPT-5.6 SOL（aws2.vling.org）",
+      providerOpenAi: "OpenAI",
+      providerDeepSeek: "DeepSeek",
+      providerOpenRouter: "OpenRouter",
+      providerCustom: "自定义 OpenAI 兼容服务商",
+      providerPresetHelp:
+        "先选择预设；如果服务商使用不同地址或模型，可以继续编辑。",
+      aiBaseUrlLabel: "API 基础地址",
+      aiModelLabel: "模型",
+      aiEndpointHelp:
+        "填写服务商的 OpenAI 兼容基础地址，也可以粘贴完整的 /chat/completions 地址。除本机 localhost 外必须使用 HTTPS。",
+      aiApiKeyLabel: "AI 服务商 API 密钥",
+      aiKeyHelp: "密钥保存在本地，只会发送给当前配置的服务商。",
       privacyNote:
-        "使用 AI 功能时，此第三方网关会收到视频字幕和相关上下文。保存密钥前，请查看其运营方、条款、数据保留政策和价格。",
+        "保存时 Chrome 可能请求访问服务商域名。扩展只申请当前地址的权限；如果拒绝，旧设置不会改变。",
       saveSettings: "保存设置",
       localRemix: "本地改造",
       customizationTitle: "想使用其他 AI 模型？",
@@ -125,11 +142,12 @@ const YTD_OPTIONS = (() => {
       footer:
         '完整数据流说明请参阅仓库中的 <a href="PRIVACY.md" target="_blank">PRIVACY.md</a>。',
       migrationWarning:
-        "AI 服务已改为 GPT-5.6 SOL。旧 AI 密钥已清除，避免发送到新的网关；Supadata 密钥已保留。",
+        "旧版服务商设置已标准化。无法确认归属的 AI 密钥已清除，避免发送给错误的服务商。",
       saving: "正在保存…",
-      addSupadataKey: "请添加 Supadata API 密钥。",
-      addAiKey: "请添加 AI 网关 API 密钥。",
-      saved: "已保存。请重新打开 YouTube Digest 以使用这些设置。",
+      providerPermissionDenied:
+        "没有获得 Chrome 对该服务商的访问权限，设置未更改。",
+      providerKeyCleared: "服务商地址已改变，之前的 AI 密钥已清除。",
+      saved: "已保存，新的 AI 请求将使用这个服务商。",
       saveFailed: "无法保存设置，请重试。",
       copying: "正在复制…",
       promptCopied: "已复制编辑后的提示词。",
@@ -340,6 +358,43 @@ const YTD_OPTIONS = (() => {
     }
   }
 
+  function applyProviderPreset(settingsApi, provider, fields) {
+    const preset = settingsApi.getProviderPreset(provider);
+    if (!preset || provider === settingsApi.CUSTOM_PROVIDER_ID) return false;
+    fields.aiBaseUrl.value = preset.baseUrl;
+    fields.aiModel.value = preset.model;
+    return true;
+  }
+
+  async function requestProviderOriginPermission(chromeApi, settingsApi, baseUrl) {
+    const permissions = chromeApi?.permissions;
+    if (!permissions?.request) return true;
+    const origin = settingsApi.providerOriginPermission(baseUrl);
+    return permissions.request({ origins: [origin] });
+  }
+
+  function preserveKeyForProviderDestination(
+    previousSettings,
+    nextProvider,
+    nextBaseUrl,
+    enteredKey,
+    settingsApi,
+  ) {
+    const providerChanged =
+      typeof nextProvider === "string" &&
+      previousSettings.provider !== nextProvider;
+    const destinationChanged =
+      previousSettings.aiBaseUrl !==
+      settingsApi.normalizeBaseUrl(nextBaseUrl);
+    const configurationChanged = providerChanged || destinationChanged;
+    const normalizedKey = String(enteredKey || "").trim();
+    const aiApiKey =
+      configurationChanged && normalizedKey === previousSettings.aiApiKey
+        ? ""
+        : normalizedKey;
+    return { destinationChanged, providerChanged, aiApiKey };
+  }
+
   function initialize(root = globalThis) {
     const doc = root.document;
     const settingsApi = root.YTD_SETTINGS;
@@ -350,6 +405,9 @@ const YTD_OPTIONS = (() => {
       getSafeLocalStorage(root),
     );
     const form = doc.getElementById("settingsForm");
+    const aiProviderSelect = doc.getElementById("aiProviderSelect");
+    const aiBaseUrlInput = doc.getElementById("aiBaseUrl");
+    const aiModelInput = doc.getElementById("aiModel");
     const aiApiKeyInput = doc.getElementById("aiApiKey");
     const supadataApiKeyInput = doc.getElementById("supadataApiKey");
     const customizationPrompt = doc.getElementById("customizationPrompt");
@@ -363,6 +421,7 @@ const YTD_OPTIONS = (() => {
     const statusStates = new Map();
     const promptDrafts = createPromptDrafts();
     let currentLanguage = "en";
+    let currentSettings = settingsApi.normalize(settingsApi.DEFAULTS);
 
     function renderStatus(element) {
       const state = statusStates.get(element);
@@ -422,6 +481,10 @@ const YTD_OPTIONS = (() => {
         );
         const settings = migration.settings;
 
+        currentSettings = settings;
+        aiProviderSelect.value = settings.provider;
+        aiBaseUrlInput.value = settings.aiBaseUrl;
+        aiModelInput.value = settings.aiModel;
         aiApiKeyInput.value = settings.aiApiKey;
         supadataApiKeyInput.value = settings.supadataApiKey;
         if (migration.migrated) {
@@ -446,25 +509,45 @@ const YTD_OPTIONS = (() => {
       event.preventDefault();
       setStatus(saveStatus, "saving");
 
-      const settings = settingsApi.normalize({
-        aiApiKey: aiApiKeyInput.value,
-        supadataApiKey: supadataApiKeyInput.value,
-      });
-
-      if (!settings.supadataApiKey) {
-        setStatus(saveStatus, "addSupadataKey");
-        return;
-      }
-      if (!settings.aiApiKey) {
-        setStatus(saveStatus, "addAiKey");
-        return;
-      }
-
       try {
+        const previousSettings = currentSettings;
+        const { destinationChanged, providerChanged, aiApiKey } =
+          preserveKeyForProviderDestination(
+            previousSettings,
+            aiProviderSelect.value,
+            aiBaseUrlInput.value,
+            aiApiKeyInput.value,
+            settingsApi,
+          );
+        const settings = settingsApi.validateProviderConfig({
+          provider: aiProviderSelect.value,
+          aiBaseUrl: aiBaseUrlInput.value,
+          aiModel: aiModelInput.value,
+          aiApiKey,
+          supadataApiKey: supadataApiKeyInput.value,
+        });
+        // Keep the permission request directly inside the submit gesture. Do
+        // not await storage reads before Chrome shows its permission prompt.
+        const granted = await requestProviderOriginPermission(
+          root.chrome,
+          settingsApi,
+          settings.aiBaseUrl,
+        );
+        if (!granted) {
+          setStatus(saveStatus, "providerPermissionDenied");
+          return;
+        }
         await storage.set({ [settingsApi.STORAGE_KEY]: settings });
-        setStatus(saveStatus, "saved");
-      } catch (_error) {
-        setStatus(saveStatus, "saveFailed");
+        currentSettings = settings;
+        setStatus(
+          saveStatus,
+          (destinationChanged || providerChanged) && !aiApiKey
+            ? "providerKeyCleared"
+            : "saved",
+        );
+      } catch (error) {
+        statusStates.delete(saveStatus);
+        saveStatus.textContent = error.message || translate(currentLanguage, "saveFailed");
       }
     }
 
@@ -506,6 +589,12 @@ const YTD_OPTIONS = (() => {
     }
 
     form.addEventListener("submit", saveSettings);
+    aiProviderSelect.addEventListener("change", () => {
+      applyProviderPreset(settingsApi, aiProviderSelect.value, {
+        aiBaseUrl: aiBaseUrlInput,
+        aiModel: aiModelInput,
+      });
+    });
     copyCustomizationPromptBtn.addEventListener(
       "click",
       copyCustomizationPrompt,
@@ -536,9 +625,12 @@ const YTD_OPTIONS = (() => {
     copyPromptValue,
     createPromptDrafts,
     createStorageAdapter,
+    applyProviderPreset,
     normalizeLanguage,
     persistPreferredLanguage,
+    preserveKeyForProviderDestination,
     readPreferredLanguage,
+    requestProviderOriginPermission,
     translate,
     updateLanguageButtonState,
     updateLocalizedPrompt,
